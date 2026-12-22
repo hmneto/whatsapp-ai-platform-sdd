@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WhatsApp AI Platform · Chat</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <main class="shell">
+    <header><p class="eyebrow">WhatsApp AI Platform</p><h1>Assistente inteligente</h1><p>Simulador local de conversas com histórico.</p></header>
+    <section class="controls">
+      <label for="demo-user">Usuário demonstrativo</label>
+      <select id="demo-user" aria-label="Usuário demonstrativo"></select>
+      <button id="new-conversation" type="button">Nova conversa</button>
+      <label for="conversation-list">Conversas</label>
+      <select id="conversation-list" aria-label="Conversas"></select>
+    </section>
+    <section class="chat" aria-label="Histórico da conversa">
+      <div id="messages" class="messages" aria-live="polite"></div>
+      <form id="message-form">
+        <label for="message-input">Mensagem</label>
+        <textarea id="message-input" maxlength="4000" rows="3" required></textarea>
+        <button type="submit">Enviar</button>
+      </form>
+      <p id="status" role="status"></p>
+    </section>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>

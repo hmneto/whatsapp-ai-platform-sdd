@@ -1,0 +1,261 @@
+openapi: 3.1.0
+info:
+  title: WhatsApp AI Platform Conversation API
+  version: 1.0.0
+  description: >-
+    Text conversation API for the local simulator. X-Demo-User-Id selects a demo
+    identity; it is not a real authentication credential.
+servers:
+  - url: http://localhost:8000
+paths:
+  /api/demo-users:
+    get:
+      operationId: listDemoUsers
+      summary: List selectable demo identities
+      description: Public to the local simulator so an identity can be selected before protected operations.
+      responses:
+        '200':
+          description: Active identities available to the simulator.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DemoUser'
+
+  /api/conversations:
+    get:
+      operationId: listConversations
+      summary: List conversations owned by the selected demo identity
+      parameters:
+        - $ref: '#/components/parameters/DemoUserId'
+      responses:
+        '200':
+          description: Owner-scoped conversation list.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Conversation'
+        '401':
+          $ref: '#/components/responses/UnknownDemoUser'
+    post:
+      operationId: createConversation
+      summary: Create a conversation for the selected demo identity
+      parameters:
+        - $ref: '#/components/parameters/DemoUserId'
+      responses:
+        '201':
+          description: Conversation created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Conversation'
+        '401':
+          $ref: '#/components/responses/UnknownDemoUser'
+
+  /api/conversations/{conversation_id}/messages:
+    parameters:
+      - name: conversation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/DemoUserId'
+    get:
+      operationId: listMessages
+      summary: Read messages from an owned conversation in sequence order
+      responses:
+        '200':
+          description: Ordered conversation history.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Message'
+        '401':
+          $ref: '#/components/responses/UnknownDemoUser'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+    post:
+      operationId: sendMessage
+      summary: Persist a user message and request an assistant reply
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageRequest'
+      responses:
+        '201':
+          description: User and assistant messages were persisted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user_message, assistant_message]
+                properties:
+                  user_message:
+                    $ref: '#/components/schemas/Message'
+                  assistant_message:
+                    $ref: '#/components/schemas/Message'
+        '401':
+          $ref: '#/components/responses/UnknownDemoUser'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          description: Another turn is being processed for this conversation; this request did not write a message.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationBusy'
+        '422':
+          description: Text is blank or exceeds 4,000 characters; no message is stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Provider failed or the PostgreSQL turn session was lost after accepting the user message; the user message remains persisted and no assistant reply was stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderFailure'
+        '504':
+          description: Provider did not return a usable reply within 30 seconds; the user message remains persisted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderFailure'
+
+components:
+  parameters:
+    DemoUserId:
+      name: X-Demo-User-Id
+      in: header
+      required: true
+      description: Selected simulator identity. This header does not authenticate a real user.
+      schema:
+        type: string
+        format: uuid
+  schemas:
+    DemoUser:
+      type: object
+      required: [id, display_name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+          minLength: 1
+    Conversation:
+      type: object
+      required: [id, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    Message:
+      type: object
+      required: [id, conversation_id, sequence_number, role, content, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        conversation_id:
+          type: string
+          format: uuid
+        sequence_number:
+          type: integer
+          minimum: 1
+        role:
+          type: string
+          enum: [user, assistant]
+        content:
+          type: string
+          minLength: 1
+        created_at:
+          type: string
+          format: date-time
+    SendMessageRequest:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 4000
+          description: Must contain non-whitespace text; leading/trailing whitespace is trimmed before persistence.
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+    ProviderFailure:
+      type: object
+      required: [code, message, user_message_persisted, user_message_id]
+      properties:
+        code:
+          type: string
+          enum: [provider_unavailable, provider_timeout, provider_error, turn_session_lost]
+        message:
+          type: string
+          description: Safe user-facing text; excludes provider internals and secrets.
+        user_message_persisted:
+          type: boolean
+          const: true
+        user_message_id:
+          type: string
+          format: uuid
+    ConversationBusy:
+      type: object
+      required: [code, message, user_message_persisted]
+      properties:
+        code:
+          type: string
+          const: conversation_busy
+        message:
+          type: string
+          description: Safe user-facing explanation that one turn is already in progress.
+        user_message_persisted:
+          type: boolean
+          const: false
+  responses:
+    UnknownDemoUser:
+      description: The X-Demo-User-Id header is absent or identifies an unknown or inactive demo identity.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ConversationNotFound:
+      description: Conversation is missing or not owned by the selected identity.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
