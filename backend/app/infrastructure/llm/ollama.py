@@ -1,6 +1,6 @@
 import httpx
 
-from app.domain.providers import ChatMessage, ProviderTimeout, ProviderUnavailable
+from app.domain.providers import ChatMessage, InvalidProviderReply, ProviderTimeout, ProviderUnavailable
 
 
 class OllamaProvider:
@@ -16,8 +16,22 @@ class OllamaProvider:
                 timeout=timeout,
             )
             response.raise_for_status()
-            return response.json()["message"]["content"]
+            payload = response.json()
+            if not isinstance(payload, dict) or payload.get("done") is not True:
+                raise ProviderUnavailable("Provedor de IA indisponível.")
+
+            message = payload.get("message")
+            if not isinstance(message, dict) or message.get("role") != "assistant":
+                raise ProviderUnavailable("Provedor de IA indisponível.")
+
+            if "content" not in message:
+                raise ProviderUnavailable("Provedor de IA indisponível.")
+
+            content = message["content"]
+            if not isinstance(content, str) or not content.strip():
+                raise InvalidProviderReply("O provedor não retornou uma resposta utilizável.")
+            return content
         except httpx.TimeoutException as exc:
             raise ProviderTimeout("Tempo limite do provedor.") from exc
-        except (httpx.HTTPError, KeyError, ValueError) as exc:
+        except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
             raise ProviderUnavailable("Provedor de IA indisponível.") from exc

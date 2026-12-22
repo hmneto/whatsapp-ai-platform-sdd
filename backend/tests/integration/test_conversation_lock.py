@@ -83,7 +83,11 @@ def test_session_loss_discards_late_reply_and_allows_new_process_lock(db_engine)
                 where locktype='advisory' and granted and classid=:ns and objid=:key
                 limit 1
             """), {"ns": 874201, "key": key}).scalar_one()
-            observer.execute(text("select pg_terminate_backend(:pid)"), {"pid": pid})
+            terminated = observer.execute(
+                text("select pg_terminate_backend(:pid, :timeout_ms)"),
+                {"pid": pid, "timeout_ms": 5_000},
+            ).scalar_one()
+            assert terminated, "PostgreSQL backend did not terminate within 5 seconds"
             observer.commit()
         replacement = db_engine.connect()
         try:

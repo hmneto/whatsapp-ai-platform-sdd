@@ -1,3 +1,5 @@
+import logging
+from time import monotonic
 from uuid import UUID
 
 from sqlalchemy.engine import Engine
@@ -6,6 +8,8 @@ from sqlalchemy.exc import DBAPIError
 from app.application.ports import ConversationRepository, ConversationTurnLock, LLMProvider
 from app.domain.conversations import normalize_user_text, validate_assistant_reply
 from app.domain.providers import ChatMessage, ConversationBusy, ProviderFailure, TurnSessionLost
+
+logger = logging.getLogger("whatsapp_ai.application.conversations")
 
 
 class ConversationService:
@@ -56,12 +60,35 @@ class ConversationService:
             # SQLAlchemy autobegins a read transaction for the history query. Commit it
             # before waiting on the provider so the checked-out session holds no open tx.
             connection.commit()
+            provider_name = getattr(
+                self.provider,
+                "provider_name",
+                type(self.provider).__name__.removesuffix("Provider").lower(),
+            )
+            started_at = monotonic()
             try:
                 answer = self.provider.generate(prompt, self.timeout)
                 reply = validate_assistant_reply(answer)
-            except ProviderFailure as exc:
-                exc.user_message_id = user_message["id"]
+            except Exception as exc:
+                duration_ms = max(0, int((monotonic() - started_at) * 1000))
+                code = (
+                    exc.code if isinstance(exc, ProviderFailure) else "provider_internal_error"
+                )
+                logger.warning(
+                    "llm_provider_call provider=%s outcome=failure code=%s duration_ms=%d",
+                    provider_name,
+                    code,
+                    duration_ms,
+                )
+                if isinstance(exc, ProviderFailure):
+                    exc.user_message_id = user_message["id"]
                 raise
+            duration_ms = max(0, int((monotonic() - started_at) * 1000))
+            logger.info(
+                "llm_provider_call provider=%s outcome=success duration_ms=%d",
+                provider_name,
+                duration_ms,
+            )
             assistant_message = self.repository.persist_assistant_message(connection, conversation_id, reply)
             return {"user_message": user_message, "assistant_message": assistant_message}
         except DBAPIError as exc:
