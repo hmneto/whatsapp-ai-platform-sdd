@@ -4,15 +4,15 @@
 
 ## Summary
 
-Substituir a seleção de identidade demonstrativa por contas de e-mail e senha, sessões de navegador protegidas e autorização de recursos derivada exclusivamente da sessão validada pelo servidor. O MVP usará sessões opacas com estado no PostgreSQL para atender logout imediato, 30 minutos de inatividade e limite absoluto de 12 horas. Uma migration aprovada remove os dados demonstrativos antes da ativação e troca a propriedade das conversas para contas reais. O chat e os adaptadores de IA continuam independentes da autenticação.
+Substituir a identidade demonstrativa por contas de e-mail verificadas, senhas definidas pelo titular após abrir link temporário e sessões web protegidas. A aplicação autoriza recursos pela sessão validada, limita tentativas em PostgreSQL, impede CSRF e registra eventos de autenticação sem dados pessoais/segredos. Uma migration destrutiva migra o schema após validação e autorização operacional do alvo. O chat e os adaptadores de IA continuam independentes da autenticação.
 
 ## Technical Context
 
 **Language/Version**: Python 3.12
 
-**Primary Dependencies**: FastAPI, Pydantic, SQLAlchemy 2, Alembic, PostgreSQL e `pwdlib[argon2]` para hash adaptativo de senhas. `pwdlib` é a única dependência funcional nova prevista.
+**Primary Dependencies**: FastAPI, Pydantic, SQLAlchemy 2, Alembic, PostgreSQL, `pwdlib[argon2]` para hash de senha e adaptador de e-mail SMTP via biblioteca padrão. Não adicionar framework de autenticação, fila ou serviço externo de rate limiting.
 
-**Storage**: PostgreSQL existente, com tabelas para contas e sessões; conversas passam a apontar para contas. Nenhum serviço externo de sessão será introduzido.
+**Storage**: PostgreSQL existente para contas verificadas, cadastros pendentes sem senha, sessões, desafios de e-mail e janelas temporárias de limite. Conversas passam a apontar para contas.
 
 **Testing**: Pytest para regras, APIs e banco; Playwright para fluxos de navegador; PostgreSQL isolado de teste para migrations e concorrência.
 
@@ -24,7 +24,7 @@ Substituir a seleção de identidade demonstrativa por contas de e-mail e senha,
 
 **Constraints**: Cookie de sessão somente de transporte, protegido com `HttpOnly`, `Secure` em HTTPS, `SameSite=Lax`, `Path=/` e sem atributo `Domain`; estado e revogação validados no servidor. As sessões expiram após 30 minutos sem atividade ou 12 horas absolutas. Dados demonstrativos existentes são removidos pela migration autorizada. Testes não acessam provedores pagos.
 
-**Scale/Scope**: MVP para o chat atual; sem alvo de usuários simultâneos, papéis, autenticação social, recuperação de senha, MFA ou serviço de e-mail.
+**Scale/Scope**: MVP para o chat atual, sem alvo de usuários simultâneos, papéis, autenticação social, recuperação de senha ou MFA. Entrega real de e-mail é necessária; testes usam mailer fake sem rede.
 
 ## Constitution Check
 
@@ -36,59 +36,66 @@ Substituir a seleção de identidade demonstrativa por contas de e-mail e senha,
 | II. Incremental Development | Pass | Reutiliza PostgreSQL, FastAPI e as camadas existentes; adiciona somente hash de senha e tabelas de conta/sessão necessárias. |
 | III. Modular Architecture | Pass | A fronteira HTTP valida sessão e resolve a conta; `ConversationService` recebe somente o UUID proprietário e continua sem depender de cookies. |
 | IV. AI Engineering | Pass | Autenticação não delega autorização a LLMs; os resultados dos provedores permanecem validados pelo fluxo atual. |
-| V. Quality and Testing | Pass | Testes de regras, migrations, APIs, browser E2E e regressões das features 001/002 usam banco e provedores determinísticos. |
-| VI. Security and Reliability | Pass | Senhas têm hash Argon2id, sessão é revogável no servidor, autorização é por propriedade, CSRF é considerado e segredos não entram em logs. |
-| VII. Observability | Pass | Eventos de autenticação registram resultado e categoria sem e-mail, senha, token ou cookie; eventos existentes de provedor e latência permanecem. |
+| V. Quality and Testing | Pass | Testes de regras, migration, API, browser E2E, confirmação de e-mail, limites e regressões usam PostgreSQL isolado, relógio controlado e mailer/provider fake. |
+| VI. Security and Reliability | Pass | Senha só é definida após prova do e-mail; sessão revogável, autorização por propriedade, CSRF, limites entre processos e logs sem PII/segredos. |
+| VII. Observability | Pass | Eventos de auth usam correlação aleatória; e-mail, IP, IDs, tokens, credenciais e mensagens não são registrados. |
 | VIII. Verifiable Learning | Pass | Research, modelo, contrato e quickstart registram decisões, alternativas, riscos e validação reproduzível. |
 
 **Gate note**: a exclusão de dados demonstrativos é destrutiva e foi aprovada explicitamente na clarificação de `spec.md`. O downgrade poderá recriar a estrutura demonstrativa, mas não restaurará conversas apagadas; isso será documentado antes de execução.
 
 ## Phase 0: Research
 
-As decisões e alternativas estão registradas em [research.md](./research.md). A pesquisa resolveu escolha do hash de senha, transporte e armazenamento de sessão, revogação, expiração, CSRF e limpeza dos dados demonstrativos.
+As decisões e alternativas estão registradas em [research.md](./research.md): hash, prova do e-mail antes da senha, SMTP com fake, sessões, CSRF, rate limits, logs redigidos e migration destrutiva.
 
 ## Phase 1: Design and Contracts
 
 ### Architecture
 
-1. **Conta e senha**: normalizar e-mail antes de persistir; impor unicidade no PostgreSQL. Armazenar somente hash Argon2id produzido por `pwdlib`. Para e-mail inexistente, verificar um hash fictício com custo equivalente antes de responder à tentativa de login, reduzindo diferença temporal de enumeração.
-2. **Sessão web**: criar token aleatório opaco de alta entropia, enviar uma única vez em cookie `HttpOnly`, `Secure` em HTTPS, `SameSite=Lax`, `Path=/`, sem `Domain`, e persistir somente o digest do token. O corpo de resposta, HTML e logs não contêm o token. O cookie é o meio de transporte aprovado pelo usuário.
-3. **Estado, expiração e logout**: manter `account_id`, criação e última atividade em uma tabela PostgreSQL. Cada solicitação privada valida o digest e os dois prazos no servidor. Atualizar atividade em transação curta; invalidar a linha no logout e limpar o cookie. Uma sessão expirada é recusada mesmo que o navegador continue enviando o cookie. Não usar JWT, cache ou lista de bloqueio.
-4. **CSRF**: cookies são enviados automaticamente pelo navegador; proteger operações mutáveis com token sincronizador associado à sessão, validado em cabeçalho de mesma origem. Cadastro e login sem sessão validam a origem da solicitação. `SameSite=Lax` é defesa adicional, não substitui a verificação de CSRF.
-5. **Autorização**: uma dependência HTTP resolve a conta da sessão antes de entrar no serviço. Ela passa `account_id` às operações existentes. Rotas privadas sem sessão retornam `401`; páginas privadas redirecionam para login; recursos de terceiros continuam indistinguíveis de recursos inexistentes (`404`). Identificadores fornecidos pelo cliente não são usados como identidade.
-6. **Chat e provedores**: a camada de conversação continua recebendo UUID do proprietário e não conhece cookies. Validação da sessão termina antes da chamada ao LLM e não mantém conexão de autenticação ou transação aberta durante essa chamada. Logout invalida solicitações futuras; um turno já aceito continua sujeito às garantias de concorrência e falha existentes.
-7. **Remoção demonstrativa e reset**: a migration remove mensagens/conversas demonstrativas antes dos usuários, troca a referência de proprietário de `demo_users` para `accounts`, cria sessões e contas, e não copia identidades. Remover `GET /api/demo-users`, o header `X-Demo-User-Id`, seletores, seed e handlers, serviços, repositórios e modelos usados exclusivamente para a identidade demonstrativa. Preservar componentes compartilhados pelo chat, histórico e provedores.
+1. **Cadastro e prova de e-mail**: `POST /api/auth/register` recebe apenas e-mail normalizado. Criar no máximo um `PendingRegistration` por e-mail, sem senha e sem conta ativa; responder sempre `202` com corpo fixo, exista conta ou não. Um token aleatório de 256 bits é enviado em link de uso único com validade de 24h; armazenar somente digest. Após validar e consumir atomicamente o token, a página permite definir senha de pelo menos 12 caracteres e cria a conta com hash Argon2id. Reenvio invalida token anterior e usa o mesmo status/corpo genérico.
+2. **Proteção do link**: incluir o token na parte fragmento do URL de confirmação para não transmiti-lo em requisição GET, referrer ou access log. A página remove o fragmento imediatamente e envia token+senha somente no POST de confirmação. Usar `Cache-Control: no-store`, `Referrer-Policy: no-referrer` e nenhum script de terceiros nessa página. Não registrar corpo de POST.
+3. **Entrega de e-mail**: uma porta `EmailSender` separa a aplicação do SMTP. O adaptador SMTP usa TLS e configuração por segredo de ambiente; o fake captura mensagens apenas em testes, sem endpoint de inspeção na aplicação. Falha de entrega mantém resposta pública genérica, registra somente categoria/correlação e permite reenvio dentro dos limites. Não introduzir fila ou provedor específico.
+4. **Conta e login**: somente criar `Account` após confirmação válida e senha escolhida no formulário pós-link. Normalizar e-mail segundo regra atual e impor unicidade no banco. Login para conta inexistente, não verificada ou senha errada usa status/corpo genérico; executar verificação Argon2id fictícia nos casos sem hash para reduzir diferença temporal.
+5. **Sessão web**: após login verificado, emitir token opaco aleatório de alta entropia em cookie `HttpOnly`, `Secure` em HTTPS, `SameSite=Lax`, `Path=/`, sem `Domain`; persistir só digest. Múltiplas sessões independentes são permitidas; logout revoga só a corrente. Idle 30m e absoluto 12h são avaliados no servidor.
+6. **CSRF e origem**: token sincronizador vinculado à sessão em mutações autenticadas; validar origem nas operações públicas que alteram estado (cadastro, login, confirmação e reenvio). `SameSite=Lax` é defesa adicional.
+7. **Rate limiting**: PostgreSQL é a fonte compartilhada entre processos. Chaves HMAC por operação+e-mail normalizado e operação+IP confiável, sem guardar chave em claro; atualização por UPSERT atômico com janela e expiração. Política MVP proposta: login, 5 falhas/e-mail/15 min e cooldown 15 min; agregado de 30 tentativas/IP/15 min. Cadastro/reenvio: uma mensagem/e-mail/5 min, no máximo 5/h, agregado 20/IP/h. Sem bloqueio permanente; resposta pública genérica e `429` quando limite está ativo. Valores são política inicial ajustável, não padrão universal.
+8. **Autorização e concorrência com logout**: dependência HTTP resolve conta validada. Criação e logout serializam pela linha da sessão em transações curtas: logout confirmado primeiro implica recusa da criação; criação commitada primeiro persiste. Leituras tardias são descartadas pela UI. Mensagem já aceita conclui no pipeline próprio após logout, sem transação de auth aberta durante o LLM.
+9. **Interface e logs**: ao receber 401, redirecionar ao login; respostas privadas tardias nunca reabrem o chat. Formulários e avisos cumprem FR-024. Eventos categorizados usam request ID aleatório e excluem e-mail, IP, IDs de conta/sessão, senha, token de verificação, CSRF, credenciais de provider e conteúdo.
+10. **Remoção demonstrativa/reset**: migration remove conversas/mensagens demonstrativas antes de identidades demo, troca FK de owner para accounts e preserva turn_lock_key; remove endpoint/header/seletor/seed e componentes exclusivos, mantendo compartilhados.
 
 ### Migration and Data Reset
 
-- A migration é executada sobre a revisão atual do Alembic e mantém o histórico de versões do schema.
-- A ordem de remoção respeita as FKs atuais: excluir conversas (as mensagens são removidas pelo cascade), depois identidades demonstrativas. Não apagar o volume PostgreSQL inteiro nem recriar o banco como parte da migration.
-- Criar `accounts` e `auth_sessions`, remover `demo_users` e redirecionar `conversations.owner_id` para `accounts.id`; `turn_lock_key` e sua unicidade permanecem intactos.
-- `seed_demo_users()` deixa de executar no lifespan. Após upgrade, o banco não contém contas, conversas ou mensagens demonstrativas; o primeiro cadastro cria a primeira conta.
-- A migration é irreversível quanto ao conteúdo apagado. `downgrade` pode reconstruir somente o schema legado vazio; não promete recuperar dados removidos.
-- Testar a migration a partir de uma cópia isolada do schema anterior com demo users, conversas e mensagens, confirmando a remoção e a nova FK. Nunca usar o banco de produção para esse teste.
+- Upgrade Alembic no PostgreSQL deve ser transacional: reset e mudança de schema no mesmo upgrade; versão Alembic e registros permanecem consistentes se houver falha. Reexecutar após rollback deve ser seguro pelo mecanismo Alembic.
+- Em banco exclusivamente `*_test`, preparar demo users/conversas/mensagens e verificar exclusão, FKs, ausência de seed e `turn_lock_key` preservada. Um guard de teste verifica host e nome do banco antes de aplicar reset.
+- Não usar banco da aplicação para validar migration. Antes da execução destrutiva no banco da aplicação: conferir host/nome/usuário; criar backup restrito; verificar o arquivo; restaurar em banco descartável e validar schema/contagens; obter autorização explícita para aquele alvo; somente então executar.
+- Migration remove conversas (cascade messages) e depois demo users, cria accounts, pending registrations, sessions e buckets de rate limit, remove demo table e troca `conversations.owner_id` para `accounts.id`. Não apagar volume inteiro.
+- Remover `seed_demo_users()`. Accounts só surgem depois da confirmação; conversas novas recebem owner autenticado. Testes devem provar ausência de dados legados e associação cruzada após upgrade.
+- Downgrade pode recriar schema demo vazio, sem restaurar conteúdo. Falha de upgrade deve rollback completa; após corrigir a causa, repetir Alembic deve chegar ao mesmo schema final. Backups ficam fora do repositório, com acesso/retenção limitados.
 
 ### API and Browser Decisions
 
-- `POST /api/auth/register`: normaliza e-mail, aplica senha mínima de 12 caracteres, cria conta e estabelece sessão; resposta pública contém apenas dados de conta não secretos.
-- `POST /api/auth/login`: credenciais válidas criam nova sessão; credenciais inválidas produzem resposta genérica sem distinção de conta inexistente/senha incorreta.
-- `GET /api/auth/me`: retorna identidade pública da sessão e o token CSRF, sem retornar o identificador da sessão.
-- `POST /api/auth/logout`: requer sessão válida e CSRF, revoga a sessão corrente no banco e expira o cookie. Depois da primeira resposta, o mesmo cookie recebe `401`.
+- `POST /api/auth/register`: recebe e-mail somente; responde `202` e corpo fixo independente da existência da conta. Envia link somente para endereço elegível; não cria conta, senha nem sessão.
+- `POST /api/auth/verification/resend`: recebe e-mail, aplica limites por endereço/rede, invalida link anterior e responde `202` com corpo fixo sem confirmar elegibilidade.
+- `POST /api/auth/verify-email`: recebe token e senha escolhida depois do link; token válido, não expirado e não usado cria account+password_hash numa transação e responde sem criar sessão. Inválido/expirado/usado retorna erro genérico; token nunca é registrado.
+- `POST /api/auth/login`: somente conta verificada e credenciais válidas criam sessão; erro genérico para e-mail ausente, não verificado ou senha errada.
+- `GET /api/auth/me`: retorna identidade pública e token CSRF, sem identificador da sessão.
+- `POST /api/auth/logout`: requer sessão válida e CSRF, revoga apenas sessão corrente e expira cookie. O mesmo cookie recebe `401` depois.
 - Não existe `GET /api/demo-users` nem rota compatível com `X-Demo-User-Id`; remover seletores e chamadas demonstrativas e seus componentes exclusivos. Preservar componentes compartilhados de chat, histórico e provedores.
 - As operações privadas do chat permanecem limitadas a listar/criar conversas, consultar histórico e enviar mensagens. Não acrescentar operações de alteração ou exclusão.
-- A interface oferece páginas públicas de cadastro/login e uma ação visível de logout. A página do chat exige sessão.
-- Requisições mutáveis autenticadas exigem token CSRF. Requests sem sessão recebem `401`; navegação de página privada sem sessão redireciona para login.
+- A interface oferece cadastro por e-mail, página de definição de senha pós-link, login e ação de logout. A página do chat exige sessão; 401 redireciona para login com aviso acessível.
+- Links vencidos/usados exibem mensagem genérica e permitem reenvio sem revelar estado; formulário exige nova senha após link válido.
+- Requisições mutáveis autenticadas exigem token CSRF; requisições públicas de estado verificam Origin. Sem sessão, API retorna `401`; navegação privada redireciona.
 
 Detalhes de schema e contratos estão em [data-model.md](./data-model.md) e [contracts/authentication-openapi.yaml](./contracts/authentication-openapi.yaml).
 
 ### Testing Strategy
 
-- **Unit**: normalização de e-mail, política mínima de senha, hash/verify Argon2id, hash do token de sessão, prazos idle/absolute e mapeamento de falhas genérico.
-- **Integration/PostgreSQL**: e-mail único sob tentativas concorrentes, criação/revogação de sessão, logout, expiração nos limites, atualização de atividade, troca de FK, remoção ordenada dos dados demo e preservação de `turn_lock_key`.
-- **API**: cadastro/login/logout e cookie; credenciais inválidas genéricas; ausência/replay/expiração de sessão; token CSRF; `401` privado; isolamento e `404` de recurso de outro usuário; rejeição da identidade demonstrativa e não exposição de senha/token/cookie em JSON/logs.
-- **E2E/browser**: cadastro, login, recarga da página, uso de conversa com Fake, logout, redirecionamento à tela de login e tentativa de reutilizar sessão encerrada.
+- **Unit**: normalização de e-mail, senha mínima, Argon2id, digests de sessão/verification, ciclo pending→verified, expiração, limites e erros genéricos.
+- **Integration/PostgreSQL**: cadastro concorrente, consumo único/expiração/reenvio com invalidação, limites multi-process, criação/revogação de sessão, corrida logout/create, migration atomicidade/falha/retry, reset/ownership/turn_lock_key.
+- **API**: registro/reenvio indistinguíveis para e-mail conhecido/desconhecido; verify-link + senha pós-link; token expirado/replay; 429; login não verificado genérico; cookie/CSRF/401/404; nenhuma PII/token/IP nos logs.
+- **E2E/browser**: mailer fake capturado pela fixture; requisitar link, extraí-lo apenas na fixture, abrir, definir senha, login, chat Fake, logout, corridas e avisos acessíveis. Não criar endpoint público de caixa de entrada.
+- **A11y**: Playwright valida teclado, foco, labels e associação de erro/status; executar também inspeção manual com leitor de tela e registrar evidência separada.
 - **Regression**: adaptar os testes existentes das features 001/002 para criar sessão em vez de enviar identidade demonstrativa. Arquivos afetados: `backend/tests/api/test_conversation_api.py`, `backend/tests/api/test_conversation_concurrency.py`, `backend/tests/api/test_conversation_history_api.py`, `backend/tests/api/test_missing_openrouter_key.py`, `backend/tests/api/test_provider_context_isolation.py`, `backend/tests/api/test_provider_failures.py`, `backend/tests/integration/test_conversation_lock.py`, `backend/tests/e2e/conftest.py` e `backend/tests/e2e/test_multi_process_concurrency.py`. Manter regressões de histórico, `409` na mesma conversa, progresso em conversas distintas, perda de sessão PostgreSQL, falhas/timeouts dos provedores e logs de latência.
-- **Guided usability**: com provedor Fake e perfil limpo, avaliar cadastro, login e logout em sessões guiadas. O moderador lê somente o enunciado; registrar duração e assistência por fluxo. Aprovar cada sessão somente se os três fluxos forem concluídos sem assistência e cada um durar até 2 minutos. Não inferir percentual populacional nem registrar resultados antes da execução.
+- **Guided usability**: usar provider Fake, mailer test sink local e perfil limpo. Cadastro inclui abrir link capturado e definir senha; medir o fluxo completo. Avaliar login/logout conforme SC-009; registrar somente resultados reais.
 - **Reprodutibilidade**: banco exclusivo `*_test`; Fake e transportes HTTP in-process. Nenhum teste de suite padrão precisa de rede externa, modelo, credencial real ou custo.
 - **Live providers**: não enviar tráfego pago no fluxo automatizado da feature 003. A validação de auth em E2E usa Fake; os contratos existentes de Ollama/OpenRouter permanecem cobertos por transportes determinísticos.
 
@@ -99,9 +106,12 @@ Detalhes de schema e contratos estão em [data-model.md](./data-model.md) e [con
 | Session validity | Opaque server-side session in PostgreSQL | Signed cookie or JWT with expiry only | A signed token remains usable after logout until expiry; revocation lists would add a second state mechanism. |
 | Session storage | Existing PostgreSQL | Redis or third-party session store | The app already depends on PostgreSQL and MVP volume has no separate scaling requirement. |
 | Password hash | `pwdlib` Argon2id | Plaintext/encryption, SHA-256, custom hash, full auth framework | Adaptive password hashing is required; this small boundary does not need a user-management framework. |
+| Email ownership | Password chosen after link proof | Store a password on an unverified pending account | Mailbox ownership does not prove who chose a previously stored password; the latter enables account pre-hijacking. |
+| Email delivery | SMTP adapter plus test fake | Provider-specific SDK, queue, test-only inbox endpoint | The requirement needs delivery; SMTP avoids a provider lock-in and the test fake avoids network/cost. |
+| Rate limiting | PostgreSQL short-lived HMAC-keyed counters with atomic UPSERT | Process memory, Redis, permanent account lock | PostgreSQL works across app workers without a new service; memory is per-process and permanent lockout risks denial of service. |
 | Session middleware | Narrow application session service and dependency | Starlette `SessionMiddleware` alone | Its signed cookie stores readable session data on the client and does not by itself provide server-side revocation needed by logout. |
 | Data migration | Explicitly delete demo records and start empty | Guess account mappings or preserve demo identity as alternate auth | No demo identity proves a real person; user explicitly approved resetting those records. |
-| CSRF defense | Session-bound synchronizer token plus origin check for login/register | Rely on SameSite only | SameSite is defense in depth; authenticated cookie requests need a request-bound CSRF check. |
+| CSRF defense | Session-bound synchronizer token plus origin validation for public state-changing requests | Rely on SameSite only | SameSite is defense in depth; cookie requests need request-bound protection. |
 
 ## Project Structure
 
@@ -130,7 +140,9 @@ backend/app/
 │   └── accounts.py           # account/email/password policy types and errors
 ├── infrastructure/
 │   ├── models.py             # Account, AuthSession, Conversation FK
-│   ├── auth_repository.py    # account and server-side session persistence
+│   ├── auth_repository.py    # pending registration, account and session persistence
+│   ├── email_sender.py       # SMTP adapter and test fake
+│   ├── rate_limiter.py       # PostgreSQL multi-process counters
 │   ├── password_hashing.py   # pwdlib boundary
 │   ├── repositories.py       # chat persistence with account owner
 │   └── seed.py               # remove demo seeding from application startup
@@ -160,13 +172,13 @@ backend/tests/
 
 | Principle | Result | Evidence after design |
 |---|---|---|
-| I. Spec-Driven Development | Pass | Cookie de sessão, expiração, reset de dados e isolamento têm comportamentos definidos em spec e contrato. |
-| II. Incremental Development | Pass | Sem Redis, JWT, provedor externo de identidade ou serviço de e-mail; só uma nova dependência de hash. |
+| I. Spec-Driven Development | Pass | Verificação de e-mail antes da senha, resposta genérica, CSRF, limits, acessibilidade, reset e isolamento têm comportamentos definidos na spec. |
+| II. Incremental Development | Pass | Sem Redis, JWT ou provedor de identidade; SMTP é isolado atrás de porta e existe fake local para testes. |
 | III. Modular Architecture | Pass | Auth fica na fronteira; providers e domínio de conversa não recebem estado de sessão. |
 | IV. AI Engineering | Pass | Modelo não decide identidade ou permissão; regras de acesso são determinísticas. |
-| V. Quality and Testing | Pass | Cobertura separada unitária, integração, API, E2E, migração e regressão determinística. |
-| VI. Security and Reliability | Pass | Hash adaptativo, estado revogável, CSRF, ownership server-side, cookie protegido e logs redigidos. |
-| VII. Observability | Pass | Eventos de auth não incluem PII/segredos; latência/falhas de LLM existentes mantidas. |
+| V. Quality and Testing | Pass | Cobertura separada de hashing, mailer fake, verificação, limits, API, E2E, migration e regressão determinística. |
+| VI. Security and Reliability | Pass | Password só após proof do e-mail, sessões revogáveis, CSRF, limits multi-worker, ownership e logs redigidos. |
+| VII. Observability | Pass | Categorias de auth correlacionáveis sem PII/segredos; latência/falhas de LLM mantidas. |
 | VIII. Verifiable Learning | Pass | Quickstart permitirá repetir migration, testes e fluxo completo; pesquisa registra alternativas e limites. |
 
 ## Complexity Tracking

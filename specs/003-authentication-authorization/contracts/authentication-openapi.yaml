@@ -3,19 +3,19 @@ info:
   title: WhatsApp AI Platform Authentication API
   version: 1.0.0
   description: >-
-    Authenticates browser users and protects the existing chat API. The opaque
-    session value is sent only in a protected Set-Cookie header, never in JSON
-    response bodies. The demonstration identity endpoint GET /api/demo-users and
-    X-Demo-User-Id mechanism are removed. Chat operations remain limited to listing
-    and creating conversations, reading history, and sending messages; no update or
-    delete operations are introduced.
+    Authenticates browser users and protects the existing chat API. Registration
+    accepts only an email; the owner chooses a password after opening a temporary
+    single-use email link. Registration and resend responses never disclose account
+    existence. The opaque session value is sent only in protected Set-Cookie.
+    GET /api/demo-users and X-Demo-User-Id are removed. Chat API operations remain
+    listing/creating conversations, reading history, and sending messages only.
 servers:
   - url: /
 paths:
   /api/auth/register:
     post:
       operationId: registerAccount
-      summary: Create an account and start its authenticated browser session
+      summary: Request a generic email-verification link
       parameters:
         - $ref: '#/components/parameters/Origin'
       requestBody:
@@ -25,21 +25,58 @@ paths:
             schema:
               $ref: '#/components/schemas/RegistrationRequest'
       responses:
-        '201':
-          description: Account created; protected session cookie established
-          headers:
-            Set-Cookie:
-              $ref: '#/components/headers/SessionCookie'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PublicAccount'
-        '409':
-          $ref: '#/components/responses/AccountUnavailable'
-        '422':
-          $ref: '#/components/responses/InvalidInput'
+        '202':
+          $ref: '#/components/responses/GenericAccepted'
         '403':
           $ref: '#/components/responses/OriginRejected'
+        '422':
+          $ref: '#/components/responses/InvalidInput'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /api/auth/verification/resend:
+    post:
+      operationId: resendEmailVerification
+      summary: Request a generic resend of the email-verification link
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailAddressRequest'
+      responses:
+        '202':
+          $ref: '#/components/responses/GenericAccepted'
+        '403':
+          $ref: '#/components/responses/OriginRejected'
+        '422':
+          $ref: '#/components/responses/InvalidInput'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /api/auth/verify-email:
+    post:
+      operationId: verifyEmailAndSetPassword
+      summary: Confirm email ownership and choose the account password
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyEmailRequest'
+      responses:
+        '204':
+          description: Link consumed and account created; user must log in separately
+        '400':
+          $ref: '#/components/responses/InvalidVerification'
+        '403':
+          $ref: '#/components/responses/OriginRejected'
+        '422':
+          $ref: '#/components/responses/InvalidInput'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/auth/login:
     post:
       operationId: login
@@ -66,6 +103,8 @@ paths:
           $ref: '#/components/responses/InvalidCredentials'
         '403':
           $ref: '#/components/responses/OriginRejected'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/auth/me:
     get:
       operationId: getCurrentAccount
@@ -202,7 +241,7 @@ components:
       required: true
       schema:
         type: string
-      description: Must match the application's configured origin on registration/login.
+      description: Must match the application's configured origin on public state-changing auth requests.
   headers:
     SessionCookie:
       description: >-
@@ -217,12 +256,28 @@ components:
   schemas:
     RegistrationRequest:
       type: object
-      required: [email, password]
+      required: [email]
       properties:
         email:
           type: string
           format: email
           maxLength: 254
+    EmailAddressRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+    VerifyEmailRequest:
+      type: object
+      required: [token, password]
+      properties:
+        token:
+          type: string
+          minLength: 32
+          writeOnly: true
         password:
           type: string
           minLength: 12
@@ -324,8 +379,14 @@ components:
         assistant_message:
           $ref: '#/components/schemas/Message'
   responses:
-    AccountUnavailable:
-      description: Account identifier cannot be used to create a new account
+    GenericAccepted:
+      description: Same status and body whether the address is eligible, pending, or already associated
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/GenericAcceptedBody'
+    InvalidVerification:
+      description: Generic invalid, expired, or already-used verification link
       content:
         application/json:
           schema:
@@ -360,6 +421,24 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/SafeError'
+    RateLimited:
+      description: Temporary operation limit reached; response does not indicate account existence
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SafeError'
+    GenericAcceptedBody:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+          const: If the address can receive a verification link, one will be sent.
     ConversationNotFound:
       description: Conversation missing or not owned by the authenticated account
       content:

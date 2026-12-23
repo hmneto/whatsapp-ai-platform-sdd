@@ -2,71 +2,115 @@
 
 ## Entities
 
-### Account
+### PendingRegistration
 
-Representa uma pessoa autenticável e proprietária de conversas.
+Representa uma solicitação temporária de cadastro antes de existir uma conta. Não contém senha nem concede acesso.
 
 | Field | Meaning | Invariant |
 |---|---|---|
-| `id` | Identidade interna da conta | UUID, primary key; nunca aceito do cliente como prova de identidade |
-| `email_normalized` | Identificador de login | Obrigatório e único após trim e lowercase; formato de e-mail válido |
-| `password_hash` | Hash de verificação de senha | Obrigatório; Argon2id gerado por `pwdlib`; não contém senha reversível |
-| `created_at` | Criação da conta | Obrigatório, UTC |
+| `id` | Identificador interno | UUID, primary key |
+| `email_normalized` | Endereço alvo | Obrigatório, único enquanto pendente; usado para envio e não escrito em logs |
+| `token_digest` | Digest do segredo enviado no link | Obrigatório e único; token em claro nunca persistido |
+| `created_at` | Momento de solicitação | Obrigatório, UTC |
+| `expires_at` | Prazo do link | Obrigatório, UTC; prazo de 24h é decisão inicial do plano |
+| `last_sent_at` | Último envio | Obrigatório, UTC; usado no limite de reenvio |
+
+Não existe `password_hash` nem FK para Account. Uma conta existente não gera novo cadastro pendente. Um reenvio substitui o digest e validade, invalidando imediatamente links anteriores. Um registro vencido pode ser substituído por nova solicitação dentro dos limites.
+
+### Account
+
+Representa uma pessoa que confirmou posse do e-mail e definiu sua senha.
+
+| Field | Meaning | Invariant |
+|---|---|---|
+| `id` | Identidade interna | UUID, primary key; nunca aceito do cliente como prova de identidade |
+| `email_normalized` | Identificador de login | Obrigatório, único após trim/lowercase segundo regra da spec |
+| `password_hash` | Verificador da senha | Obrigatório; Argon2id por `pwdlib`; criado somente após consumir link válido |
+| `email_verified_at` | Prova de posse | Obrigatório, UTC; account não existe antes da confirmação |
+| `created_at` | Criação da conta | Obrigatório, UTC; ocorre com confirmação e definição de senha |
 
 ### AuthSession
 
-Representa uma sessão web revogável vinculada a uma conta.
+Representa uma sessão web revogável vinculada a uma conta verificada.
 
 | Field | Meaning | Invariant |
 |---|---|---|
-| `id` | Chave interna da sessão | UUID, primary key; não enviado ao navegador como identificador de autenticação |
-| `account_id` | Proprietário da sessão | Obrigatório; FK para `Account.id`, `ON DELETE CASCADE` |
-| `token_digest` | Digest do token opaco transportado no cookie | Obrigatório e único; token original de alta entropia não é armazenado |
-| `csrf_token_digest` | Digest do token CSRF da sessão | Obrigatório e não reutilizado como token de autenticação |
-| `created_at` | Início da sessão | Obrigatório, UTC; início do limite absoluto de 12h |
-| `last_activity_at` | Última solicitação autenticada | Obrigatório, UTC; define limite de 30 min sem atividade |
+| `id` | Chave interna | UUID, primary key; não enviado como segredo de autenticação |
+| `account_id` | Proprietário | Obrigatório; FK para Account.id, `ON DELETE CASCADE` |
+| `token_digest` | Digest do cookie opaco | Obrigatório e único; token original não armazenado |
+| `csrf_token_digest` | Digest do token CSRF | Obrigatório e distinto do digest de sessão |
+| `created_at` | Início da sessão | UTC; início do limite absoluto de 12h |
+| `last_activity_at` | Última solicitação válida | UTC; define limite ocioso de 30min |
 
-Uma sessão é válida quando o digest corresponde a uma linha e ambas as condições são verdadeiras: `now < created_at + 12h` e `now - last_activity_at < 30m`. Logout remove ou revoga a linha no mesmo commit antes de responder. Uma linha vencida nunca autoriza uma solicitação, mesmo se a limpeza física ocorrer depois.
+Sessão válida quando o digest corresponde a uma linha, `now < created_at + 12h` e `now - last_activity_at < 30m`. Logout revoga a linha antes de responder. A conta pode ter múltiplas sessões independentes; logout revoga apenas uma.
+
+### AuthRateLimitWindow
+
+Mantém contadores temporários para rate limiting entre processos da aplicação.
+
+| Field | Meaning | Invariant |
+|---|---|---|
+| `id` | Identificador | UUID, primary key |
+| `operation` | cadastro, login ou reenvio | Enumeração fechada; separado por operação |
+| `scope` | email ou source_network | Define chave do limite |
+| `key_digest` | HMAC do e-mail normalizado ou IP confiável | Obrigatório; não contém chave em claro; não registrado em logs |
+| `window_started_at` | Início da janela | UTC |
+| `attempt_count` | Total de tentativas | Inteiro não negativo, atualizado atomicamente |
+| `blocked_until` | Fim de bloqueio temporário | UTC nullable; nunca bloqueio permanente |
+| `expires_at` | Limpeza lógica/física | UTC; após o limite do maior período configurado |
+
+Unique index em `(operation, scope, key_digest)`. Mutação atômica via PostgreSQL UPSERT; a chave HMAC é calculada com segredo de aplicação dedicado. Endereços IP/e-mails em claro não são armazenados nesta tabela.
 
 ### Conversation
 
-Mantém a estrutura atual e a ordem do histórico; o proprietário passa a ser uma `Account`.
-
-| Field | Meaning | Invariant |
-|---|---|---|
-| `id` | Identificador da conversa | UUID existente |
-| `owner_id` | Conta proprietária | FK para `Account.id`, indexada; resolvida pelo servidor a partir da sessão |
-| `created_at`, `updated_at` | Datas existentes | Mantidas |
-| `next_sequence` | Próxima sequência de mensagem | Mantida |
-| `turn_lock_key` | Chave de lock PostgreSQL | Mantida única, positiva e gerada pelo banco; não relacionada ao token de sessão |
-
-### Message
-
-Mensagem de usuário ou assistente associada a uma conversa; modelo e regras permanecem os da feature 001.
+Mantém estrutura e ordem atuais; proprietário passa a ser Account.
 
 | Field | Meaning | Invariant |
 |---|---|---|
 | `id` | Identificador | UUID existente |
-| `conversation_id` | Conversa proprietária | FK existente com cascade na remoção da conversa |
-| `sequence_number` | Ordem dentro da conversa | Única por conversa |
-| `role`, `content`, `created_at` | Conteúdo e origem | Restrições existentes mantidas |
+| `owner_id` | Proprietário | FK/index para Account.id; derivado da sessão no servidor |
+| `created_at`, `updated_at` | Datas | Mantidas |
+| `next_sequence` | Próxima sequência | Mantida |
+| `turn_lock_key` | Chave advisory lock | Única, positiva, gerada pelo banco |
+
+### Message
+
+Mensagem ordenada de usuário/assistente em uma conversa; regras da feature 001 permanecem.
+
+| Field | Meaning | Invariant |
+|---|---|---|
+| `id` | Identificador | UUID existente |
+| `conversation_id` | Conversa | FK existente com cascade |
+| `sequence_number` | Ordem | Única por conversa |
+| `role`, `content`, `created_at` | Conteúdo/origem | Restrições existentes mantidas |
 
 ## Relationships and Invariants
 
-- `Account (1) -> (many) AuthSession`; sessão pertence a uma conta e é invalidada se a conta for removida.
-- `Account (1) -> (many) Conversation`; autorização verifica `owner_id` de cada operação.
-- `Conversation (1) -> (many) Message`; exclusão de conversa remove mensagens conforme regra existente.
-- Identidade autenticada vem da sessão validada. IDs de conta, e-mail, `X-Demo-User-Id` ou `owner_id` enviados pelo cliente não podem conceder acesso.
-- Senhas nunca são armazenadas em texto puro. Token de sessão e token CSRF originais não são persistidos nem logados; somente seus digests são armazenados.
-- Para usuários com e-mail inexistente, a verificação de login usa hash fictício para nivelar o trabalho de hash e emitir erro genérico.
-- Requests de chat validam sessão/autorização antes de adquirir o lock de turno. A dependência de auth não segura transação/conexão durante a geração do LLM.
-- CSRF é uma credencial de requisição de mesma origem separada da sessão; mutações autenticadas a verificam. Login/cadastro validam a origem.
+- Account (1) -> (many) AuthSession; sessão só pode pertencer a conta verificada.
+- Account (1) -> (many) Conversation; autorização consulta owner_id em cada operação.
+- Conversation (1) -> (many) Message; persistência e ordem existentes preservadas.
+- PendingRegistration não possui senha, sessão ou recurso de chat.
+- Conta só é criada na transação que consome o digest de verificação válido e grava o hash da senha escolhida após abrir o link.
+- IDs de conta, e-mail, `X-Demo-User-Id` ou owner_id fornecidos pelo cliente não concedem acesso.
+- Senhas são Argon2id; tokens de e-mail, sessão e CSRF só persistem como digests. Nenhum token, e-mail, IP ou conteúdo de mensagem entra nos logs.
+- Login para e-mail inexistente, cadastro já existente, link não elegível e conta ainda não existente usa resposta pública genérica; limites também são aplicados sem revelar existência.
+- Requests de chat validam a sessão antes do lock do turno. Nenhuma transação/connection de auth fica aberta durante a chamada LLM.
+- Logout e create conversation serializam pela sessão: se logout commit primeiro, criação falha sem persistir; se create commit primeiro, recurso permanece da conta. UI descarta resposta de leitura tardia.
+
+## Email Verification Lifecycle
+
+1. `POST /api/auth/register` cria ou renova PendingRegistration sem senha e sempre retorna corpo/status genérico.
+2. Um token de 256 bits de CSPRNG é enviado no fragmento de URL da página de verificação; o banco guarda SHA-256 digest. Fragmento não é enviado no request HTTP inicial.
+3. A página remove token da barra/histórico antes de renderizar e envia token+senha ao POST verify. Não carregar scripts de terceiros; usar `Cache-Control: no-store` e `Referrer-Policy: no-referrer`.
+4. Em transação curta, localizar/lockar PendingRegistration por digest, validar expiry e unused, inserir Account com email único e Argon2id hash, consumir/remover pending. Não emitir sessão até login separado.
+5. Reenvio rate-limited invalida o token antigo antes de gravar novo digest e validade. Link inválido/expirado/usado tem resposta genérica e não cria conta.
+6. Falha de envio não deve produzir resposta que revele existência; registrar evento categorizado sem e-mail ou token. Pessoa pode pedir reenvio após intervalo.
 
 ## Migration from the Demonstration Model
 
-1. Excluir `conversations` (a FK atual remove mensagens em cascade) e em seguida usuários de `demo_users`.
-2. Remover a FK/estrutura de `demo_users` e criar `accounts` e `auth_sessions`.
-3. Apontar `conversations.owner_id` para `accounts.id` e preservar as restrições/chave `turn_lock_key` e a schema de `messages`.
-4. Remover o seed demonstrativo do startup.
-
-O conteúdo apagado não é recuperável pelo downgrade. O downgrade pode recriar tabelas legadas vazias, sem tentar inventar nomes ou propriedade de usuários demonstrativos.
+1. Remover conversations (messages em cascade) e demo users, em transação da migration.
+2. Criar accounts, pending registrations, auth sessions e rate limit state; trocar FK de conversations.owner_id para accounts.id.
+3. Preservar messages schema, sequence constraints e turn_lock_key. Remover demo seed no startup.
+4. Upgrade é irreversível quanto ao conteúdo apagado. Downgrade pode recriar apenas schema legado vazio.
+5. Exercitar migration, rollback/falha e repetição em cópia isolada do schema anterior, com guard que valida host e database terminando em `_test`. Não testar destruição no banco da aplicação.
+6. Antes de aplicar no banco da aplicação, fazer preflight manual do alvo, backup, verificação do arquivo e restauração ensaiada em banco descartável. Exigir autorização explícita para aquele host/database. Backups não são versionados e têm acesso/retenção restritos.

@@ -28,6 +28,7 @@
 - Q: O que ocorre quando dois cadastros usam simultaneamente o mesmo e-mail normalizado? → A: Criar no máximo uma conta e responder aos pedidos sem revelar qual encontrou o endereço já cadastrado.
 - Q: Como a pessoa confirma que tem acesso ao e-mail usado no cadastro? → A: Enviar um link temporário de uso único; ao abri-lo, a pessoa confirma o endereço e pode entrar. Definir a validade exata no planejamento antes da implementação.
 - Q: Quais requisitos básicos de acessibilidade os formulários de cadastro e login devem cumprir? → A: Usar rótulos claros, permitir navegação por teclado, mostrar o foco e associar mensagens de erro aos campos para tecnologias assistivas.
+- Q: Como impedir que uma pessoa ative uma senha escolhida por outra pessoa que usou seu e-mail no cadastro? → A: Solicitar somente o e-mail no cadastro; após abrir um link de confirmação válido, a pessoa escolhe sua senha, e só então a conta é criada e habilitada.
 - Q: O que a interface deve oferecer para um link de confirmação expirado ou já utilizado? → A: Exibir uma mensagem genérica e permitir solicitar novo envio sem revelar o estado da conta; o reenvio segue os limites antiabuso aprovados.
 - Q: Os avisos de sessão expirada e link de confirmação inválido devem ser anunciados por leitores de tela? → A: Sim; avisos de sessão expirada, link inválido e resultado do reenvio devem ser perceptíveis visualmente e programaticamente para tecnologias assistivas.
 - Q: Quais operações de conversas e mensagens devem ser autorizadas nesta feature? → A: Aplicar autorização às operações existentes de listar/criar conversas, consultar histórico e enviar mensagens; não acrescentar alteração nem exclusão de conversas ou mensagens.
@@ -42,15 +43,15 @@ Como novo usuário, quero criar uma conta individual e entrar com minhas credenc
 
 **Why this priority**: Cadastro e login são a entrada necessária para substituir a identidade demonstrativa por identidade real.
 
-**Independent Test**: Criar uma conta válida, entrar com as credenciais e confirmar que a aplicação identifica a conta autenticada sem aceitar uma identidade escolhida pelo navegador.
+**Independent Test**: Solicitar cadastro com e-mail, confirmar o link recebido, definir uma senha, entrar com as credenciais e confirmar que a aplicação identifica a conta autenticada sem aceitar uma identidade escolhida pelo navegador.
 
 **Acceptance Scenarios**:
 
-1. **Given** uma pessoa informa um e-mail e uma senha com pelo menos 12 caracteres, **When** solicita cadastro, **Then** recebe um link de confirmação de uso único e validade limitada; não pode iniciar sessão nem acessar recursos privados antes de abri-lo com sucesso.
+1. **Given** uma pessoa informa um e-mail, **When** solicita cadastro, **Then** recebe resposta genérica e instruções para verificar o e-mail; nenhum acesso privado é criado antes da confirmação.
 2. **Given** uma conta existente, **When** o usuário informa credenciais válidas, **Then** entra na aplicação e recebe acesso somente à própria área privada.
 3. **Given** já existe uma conta com o mesmo identificador, **When** outra pessoa tenta cadastrá-lo, **Then** a resposta externa não revela que o endereço já está cadastrado e nenhuma segunda conta é criada.
 4. **Given** um endereço ainda não confirmado ou credenciais inválidas, **When** a pessoa tenta entrar, **Then** recebe uma mensagem genérica que não revela se a conta existe nem qual campo falhou.
-5. **Given** uma pessoa abre dentro da validade o link de uso único enviado ao e-mail informado no cadastro, **When** confirma o endereço e tenta entrar com credenciais válidas, **Then** pode iniciar uma sessão autenticada.
+5. **Given** uma pessoa abre dentro da validade o link de uso único enviado ao e-mail informado no cadastro, **When** define uma senha com pelo menos 12 caracteres, **Then** a conta é criada e habilitada, e ela pode iniciar uma sessão autenticada.
 
 ---
 
@@ -123,7 +124,7 @@ Como usuário autenticado, quero continuar usando o chat com os provedores já d
 
 ### Functional Requirements
 
-- **FR-001**: O sistema MUST permitir cadastro de conta individual com um e-mail único e uma senha de pelo menos 12 caracteres; a conta MUST permanecer sem acesso privado até a confirmação da posse do e-mail.
+- **FR-001**: O sistema MUST iniciar cadastro solicitando um e-mail; somente após a pessoa abrir um link válido de confirmação ela MUST definir uma senha de pelo menos 12 caracteres. A conta e sua senha MUST ser criadas somente após essa confirmação; antes dela, não pode existir conta autenticável nem acesso privado.
 - **FR-002**: O sistema MUST garantir que cada identificador de conta seja único após normalização; o identificador padrão desta especificação é um endereço de e-mail. Tentativas simultâneas de cadastro com o mesmo endereço MUST criar no máximo uma conta e MUST receber respostas externas que não revelem qual tentativa encontrou uma conta existente.
 - **FR-003**: O sistema MUST armazenar senhas de forma que o valor original não possa ser recuperado do armazenamento e MUST comparar credenciais sem expor a representação armazenada.
 - **FR-004**: O sistema MUST permitir login e MUST rejeitar credenciais inválidas com uma resposta genérica que não permita distinguir conta inexistente de senha incorreta.
@@ -145,7 +146,7 @@ Como usuário autenticado, quero continuar usando o chat com os provedores já d
 - **FR-020**: Operações autenticadas que alteram estado MUST exigir um token CSRF válido vinculado à sessão. Cadastro e login MUST validar que a origem da solicitação corresponde à origem configurada da aplicação. Solicitações sem token CSRF válido ou com origem rejeitada MUST ser recusadas sem alterar estado.
 - **FR-021**: O sistema MUST exigir confirmação da posse do e-mail antes de habilitar uma conta para login ou acesso privado. Respostas de cadastro MUST NOT revelar se um endereço já possui conta. O sistema MUST limitar temporariamente tentativas repetidas de cadastro, login e reenvio do link por conta/endereço e por rede de origem; limiares e duração MUST ser definidos no planejamento antes da implementação. Tentativas bloqueadas MUST ser recusadas sem revelar se a conta existe.
 - **FR-022**: Se uma solicitação de criação de conversa e o logout ocorrerem simultaneamente, uma criação cuja confirmação ocorra depois da confirmação do logout MUST ser recusada sem persistir conversa. Se a criação for confirmada primeiro, a conversa permanece pertencendo à conta; o logout impede solicitações privadas subsequentes daquela sessão.
-- **FR-023**: A confirmação de e-mail MUST usar um link temporário de uso único enviado ao endereço informado. Abrir um link válido confirma a posse e habilita o login; links expirados ou já utilizados MUST ser recusados sem habilitar a conta. Para link expirado ou usado, a interface MUST exibir mensagem genérica e permitir solicitar novo envio sem revelar o estado da conta; o reenvio MUST obedecer aos limites de FR-021. A duração da validade MUST ser definida no planejamento antes da implementação.
+- **FR-023**: A confirmação de e-mail MUST usar um link temporário de uso único enviado ao endereço informado. Abrir um link válido confirma a posse e permite que a pessoa defina a senha que será armazenada para a nova conta; somente após definir uma senha válida a conta é criada e habilitada. Links expirados ou já utilizados MUST ser recusados sem criar ou habilitar conta. Para link expirado ou usado, a interface MUST exibir mensagem genérica e permitir solicitar novo envio sem revelar o estado da conta; o reenvio MUST obedecer aos limites de FR-021. A duração da validade MUST ser definida no planejamento antes da implementação.
 - **FR-024**: Os formulários de cadastro e login MUST fornecer rótulos claros, permitir operação integral por teclado, apresentar foco visível e associar mensagens de erro aos campos de forma perceptível a tecnologias assistivas. Avisos de sessão expirada, link inválido e resultado de reenvio MUST ser perceptíveis visualmente e programaticamente para tecnologias assistivas.
 
 ### Key Entities *(include if feature involves data)*
@@ -161,7 +162,7 @@ Como usuário autenticado, quero continuar usando o chat com os provedores já d
 
 ### Measurable Outcomes
 
-- **SC-001**: Em 100% dos cenários automatizados com cadastro confirmado e credenciais válidas, uma conta única consegue entrar e acessar sua área privada; antes da confirmação do e-mail, o acesso privado é recusado.
+- **SC-001**: Em 100% dos cenários automatizados, informar um e-mail não cria uma conta autenticável; após abrir link válido e definir senha de pelo menos 12 caracteres, a conta é criada e consegue entrar e acessar sua área privada.
 - **SC-002**: Em 100% dos cenários automatizados de credenciais inválidas, a solicitação é recusada sem indicar se a conta existe ou se a senha está incorreta.
 - **SC-003**: Em 100% dos cenários automatizados sem sessão válida, nenhuma página ou operação privada retorna conteúdo protegido.
 - **SC-004**: Em 100% dos cenários automatizados de acesso entre contas, a listagem contém somente conversas da conta autenticada; tentativas de consultar o histórico ou enviar mensagens para conversas alheias são recusadas sem revelar conteúdo nem alterar recursos.
@@ -176,7 +177,7 @@ Como usuário autenticado, quero continuar usando o chat com os provedores já d
 - **SC-013**: Em 100% dos cenários automatizados de expiração com o chat aberto, após uma operação privada receber `401`, a interface redireciona para login e apresenta o aviso de sessão expirada.
 - **SC-014**: Em 100% dos cenários automatizados de observabilidade de autenticação, os eventos categorizados de FR-017 são registrados com correlação aleatória de requisição e sem os dados pessoais, identificadores, credenciais, tokens ou conteúdo proibidos por FR-017.
 - **SC-015**: Em 100% dos cenários automatizados de logout concorrente com criação de conversa, a criação não persiste se o logout for confirmado primeiro; respostas privadas tardias não são exibidas e o chat não reabre.
-- **SC-016**: Em 100% dos cenários automatizados de confirmação de e-mail, um link válido e não utilizado habilita a conta; links expirados ou reutilizados não habilitam acesso privado, mostram mensagem genérica e permitem solicitar reenvio sem revelar o estado da conta.
+- **SC-016**: Em 100% dos cenários automatizados de confirmação de e-mail, informar o endereço não cria conta autenticável; um link válido e não utilizado permite à pessoa definir a senha e então criar a conta; links expirados ou reutilizados não criam conta, mostram mensagem genérica e permitem solicitar reenvio sem revelar o estado da conta.
 - **SC-017**: Em 100% dos cenários automatizados de acessibilidade, os campos de cadastro/login têm rótulos programáticos, podem ser operados por teclado, exibem foco visível e associam erros ao campo correspondente; avisos de sessão expirada, link inválido e resultado de reenvio são expostos a tecnologias assistivas.
 
 ## Assumptions
@@ -189,9 +190,9 @@ Como usuário autenticado, quero continuar usando o chat com os provedores já d
 
 **Condições da avaliação guiada de usabilidade**:
 
-- Usar a aplicação local com o provedor Fake e um perfil de navegador limpo, sem sessão autenticada anterior.
+- Usar a aplicação local com provedor Fake, entrega de e-mail determinística capturada pelo teste e perfil de navegador limpo, sem sessão autenticada anterior.
 - O avaliador lê um enunciado por fluxo, sem demonstrar a interface nem dar instruções adicionais; qualquer ajuda além do enunciado conta como assistência e reprova a sessão.
-- **Cadastro**: usar e-mail de teste novo e senha válida; o fluxo termina quando a interface confirma a conta e mostra o estado autenticado.
+- **Cadastro**: informar e-mail de teste novo, abrir o link da mensagem capturada pelo mailer de teste e definir uma senha válida; o fluxo termina quando a interface confirma a criação da conta e permite seguir para login.
 - **Login**: após sair, usar as credenciais dessa conta; o fluxo termina quando o chat privado é exibido.
 - **Logout**: escolher sair; o fluxo termina quando a interface retorna ao login e uma navegação subsequente ao chat privado é recusada.
 - Iniciar a medição após a leitura de cada enunciado e encerrá-la quando o resultado esperado daquele fluxo for visível. Registrar tempo e assistência separadamente para cadastro, login e logout.
