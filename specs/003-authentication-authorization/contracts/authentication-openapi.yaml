@@ -1,0 +1,372 @@
+openapi: 3.1.0
+info:
+  title: WhatsApp AI Platform Authentication API
+  version: 1.0.0
+  description: >-
+    Authenticates browser users and protects the chat API. The opaque session value
+    is sent only in a protected Set-Cookie header, never in JSON response bodies.
+servers:
+  - url: /
+paths:
+  /api/auth/register:
+    post:
+      operationId: registerAccount
+      summary: Create an account and start its authenticated browser session
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistrationRequest'
+      responses:
+        '201':
+          description: Account created; protected session cookie established
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicAccount'
+        '409':
+          $ref: '#/components/responses/AccountUnavailable'
+        '422':
+          $ref: '#/components/responses/InvalidInput'
+        '403':
+          $ref: '#/components/responses/OriginRejected'
+  /api/auth/login:
+    post:
+      operationId: login
+      summary: Authenticate with email and password
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login succeeded; protected session cookie established
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicAccount'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+        '403':
+          $ref: '#/components/responses/OriginRejected'
+  /api/auth/me:
+    get:
+      operationId: getCurrentAccount
+      summary: Return the public account for the current valid session
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Current account and same-origin CSRF token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentSession'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+  /api/auth/logout:
+    post:
+      operationId: logout
+      summary: Revoke the current server-side session
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      responses:
+        '204':
+          description: Valid session revoked and browser cookie expired
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/ExpiredSessionCookie'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/CsrfRejected'
+  /api/conversations:
+    get:
+      operationId: listOwnedConversations
+      summary: List conversations owned by the authenticated account
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Owned conversations only
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationList'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+    post:
+      operationId: createOwnedConversation
+      summary: Create a conversation for the authenticated account
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      responses:
+        '201':
+          description: Conversation created for the authenticated account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Conversation'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/CsrfRejected'
+  /api/conversations/{conversation_id}/messages:
+    parameters:
+      - name: conversation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: listOwnedConversationMessages
+      summary: Read messages from an owned conversation
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Ordered messages from the owned conversation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageList'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+    post:
+      operationId: sendOwnedConversationMessage
+      summary: Send a message to an owned conversation
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageRequest'
+      responses:
+        '201':
+          description: User and assistant messages persisted according to provider result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SendMessageResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/CsrfRejected'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          description: Another turn is already being processed in this conversation
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: wa_session
+      description: >-
+        Opaque high-entropy value. Server stores only its digest and validates
+        revocation and expiry on every private request.
+    csrfHeader:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: Session-bound synchronizer token; not an authentication identity.
+  parameters:
+    Origin:
+      name: Origin
+      in: header
+      required: true
+      schema:
+        type: string
+      description: Must match the application's configured origin on registration/login.
+  headers:
+    SessionCookie:
+      description: >-
+        Secure in HTTPS, HttpOnly, SameSite=Lax, Path=/, host-only, with browser
+        lifetime no longer than the 12-hour absolute session limit.
+      schema:
+        type: string
+    ExpiredSessionCookie:
+      description: Same cookie name/path with empty value and Max-Age=0.
+      schema:
+        type: string
+  schemas:
+    RegistrationRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          minLength: 12
+          writeOnly: true
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          writeOnly: true
+    PublicAccount:
+      type: object
+      required: [id, email]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+    CurrentSession:
+      allOf:
+        - $ref: '#/components/schemas/PublicAccount'
+        - type: object
+          required: [csrf_token]
+          properties:
+            csrf_token:
+              type: string
+              description: Same-origin CSRF defense; not a session identifier.
+    SendMessageRequest:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+          minLength: 1
+          maxLength: 4000
+    Conversation:
+      type: object
+      required: [id, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    ConversationList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Conversation'
+    Message:
+      type: object
+      required: [id, conversation_id, sequence_number, role, content, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        conversation_id:
+          type: string
+          format: uuid
+        sequence_number:
+          type: integer
+          minimum: 1
+        role:
+          type: string
+          enum: [user, assistant]
+        content:
+          type: string
+          minLength: 1
+        created_at:
+          type: string
+          format: date-time
+    MessageList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Message'
+    SendMessageResponse:
+      type: object
+      required: [user_message, assistant_message]
+      properties:
+        user_message:
+          $ref: '#/components/schemas/Message'
+        assistant_message:
+          $ref: '#/components/schemas/Message'
+  responses:
+    AccountUnavailable:
+      description: Account identifier cannot be used to create a new account
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SafeError'
+    InvalidInput:
+      description: Registration values do not meet the accepted format/policy
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SafeError'
+    InvalidCredentials:
+      description: Generic login failure that does not reveal account existence
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SafeError'
+    Unauthenticated:
+      description: No valid server-side session
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SafeError'
+    OriginRejected:
+      description: State-changing request did not come from the configured origin
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SafeError'
+    CsrfRejected:
+      description: Missing or invalid session-bound CSRF token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SafeError'
+    ConversationNotFound:
+      description: Conversation missing or not owned by the authenticated account
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SafeError'
+    SafeError:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
