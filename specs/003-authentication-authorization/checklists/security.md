@@ -13,7 +13,7 @@
 - [ ] CHK001 O identificador de conta, suas regras de normalização e a regra de unicidade estão definidos sem depender de detalhes contraditórios entre spec e modelo? [Completeness, Spec §FR-001–002, Data Model §Account]
 - [ ] CHK002 Os requisitos de senha definem comprimento, armazenamento, validação de login e limites explicitamente fora de escopo, sem deixar política essencial implícita? [Completeness, Spec §FR-001, FR-003–004, Assumptions]
 - [ ] CHK003 Todas as páginas e classes de operações privadas estão identificadas, incluindo chat, histórico e operações de conta/sessão? [Coverage, Spec §FR-005–009, FR-018]
-- [ ] CHK004 A regra de propriedade cobre leituras e todas as mutações realmente disponíveis, sem sugerir que alteração ou exclusão de conversa faz parte do escopo se não houver tal funcionalidade? [Clarity, Spec §FR-009, SC-004]
+- [x] CHK004 A regra de propriedade cobre leituras e todas as mutações realmente disponíveis, sem sugerir que alteração ou exclusão de conversa faz parte do escopo se não houver tal funcionalidade? [Clarity, Spec §FR-009, SC-004]
 - [ ] CHK005 O que deve ser apagado na transição demonstrativa, quando isso ocorre e o estado inicial das contas reais estão definidos de modo inequívoco? [Completeness, Spec §FR-013, SC-008, Plan §Migration and Data Reset]
 
 ## Requirement Clarity

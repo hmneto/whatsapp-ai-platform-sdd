@@ -140,7 +140,7 @@ Como usuário autenticado, quero continuar usando o chat com os provedores já d
 - **SC-001**: Em 100% dos cenários de cadastro e login válidos automatizados, uma conta única consegue entrar e acessar sua área privada.
 - **SC-002**: Em 100% dos cenários automatizados de credenciais inválidas, a solicitação é recusada sem indicar se a conta existe ou se a senha está incorreta.
 - **SC-003**: Em 100% dos cenários automatizados sem sessão válida, nenhuma página ou operação privada retorna conteúdo protegido.
-- **SC-004**: Em 100% dos cenários automatizados de acesso entre contas, leitura, alteração e exclusão de recursos alheios são recusadas sem revelar conteúdo nem modificar dados.
+- **SC-004**: Em 100% dos cenários automatizados de acesso entre contas, a listagem contém somente conversas da conta autenticada; tentativas de consultar o histórico ou enviar mensagens para conversas alheias são recusadas sem revelar conteúdo nem alterar recursos.
 - **SC-005**: Em 100% dos cenários automatizados de logout e expiração, a sessão antiga não autoriza uma solicitação privada subsequente.
 - **SC-006**: Em 100% dos cenários automatizados, credenciais e identificadores de sessão utilizáveis estão ausentes de respostas e registros.
 - **SC-007**: Todos os cenários de regressão aprovados das features 001 e 002 continuam passando com autenticação real: histórico, isolamento, turnos concorrentes, falhas, timeouts e adaptores Fake, Ollama e OpenRouter.

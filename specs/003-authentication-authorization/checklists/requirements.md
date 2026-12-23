@@ -32,3 +32,4 @@
 ## Notes
 
 - Decisões registradas: dados demonstrativos serão removidos antes da ativação e as sessões expiram após 30 minutos sem atividade ou 12 horas desde o início. Os itens da checklist foram reavaliados após essas respostas.
+- “Sem detalhes de implementação (linguagens, frameworks, APIs)” permanece desmarcado porque a spec nomeia `GET /api/demo-users`, conforme solicitado, para definir qual endpoint deve ser removido; não especifica linguagem nem framework.
