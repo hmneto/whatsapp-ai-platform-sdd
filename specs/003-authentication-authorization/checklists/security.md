@@ -51,7 +51,7 @@
 - [x] CHK021 Os requisitos definem proteção contra requisições cross-site para cadastro, login e mutações autenticadas, em vez de deixar CSRF somente no plano técnico? [Gap, Security, Spec §FR-008, FR-012, Plan §Architecture]
 - [x] CHK022 Os requisitos definem se tentativas repetidas de login devem ser limitadas ou se proteção contra força bruta fica explicitamente fora do escopo? [Gap, Security, Spec §FR-004, Assumptions, Out of Scope]
 - [x] CHK023 As regras de registros definem quais eventos de autenticação são observáveis e quais dados pessoais, tokens e resultados sensíveis devem ser excluídos? [Completeness, Security, Spec §FR-012, FR-017, SC-006]
-- [ ] CHK024 Os requisitos da interface incluem comportamento de erros e necessidades de acessibilidade para formulários de cadastro/login e aviso de sessão expirada? [Completeness, UX, Spec §FR-018, User Story 1, User Story 3]
+- [x] CHK024 Os requisitos da interface incluem comportamento de erros e necessidades de acessibilidade para formulários de cadastro/login e aviso de sessão expirada? [Completeness, UX, Spec §FR-018, User Story 1, User Story 3]
 
 ## Dependencies & Assumptions
 
