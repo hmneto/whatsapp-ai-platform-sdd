@@ -8,15 +8,15 @@
 
 - [ ] Sem detalhes de implementação (linguagens, frameworks, APIs)
 - [x] Foco no valor para o usuário e nas necessidades do produto
-- [x] Escrito para partes interessadas não técnicas
+- [ ] Escrito para partes interessadas não técnicas
 - [x] Todas as seções obrigatórias foram preenchidas
 
 ## Requirement Completeness
 
 - [x] Não restam marcadores [NEEDS CLARIFICATION]
-- [x] Requisitos são testáveis e inequívocos
+- [ ] Requisitos são testáveis e inequívocos
 - [x] Critérios de sucesso são mensuráveis
-- [x] Critérios de sucesso são independentes de tecnologia
+- [ ] Critérios de sucesso são independentes de tecnologia
 - [x] Todos os cenários de aceitação foram definidos
 - [x] Casos extremos foram identificados
 - [x] Escopo está delimitado
@@ -24,10 +24,10 @@
 
 ## Feature Readiness
 
-- [x] Todos os requisitos funcionais têm critérios de aceitação totalmente definidos
+- [ ] Todos os requisitos funcionais têm critérios de aceitação totalmente definidos
 - [x] Histórias cobrem os fluxos primários
-- [x] A feature atende aos resultados mensuráveis definidos
-- [x] A especificação não inclui detalhes de implementação
+- [ ] A feature atende aos resultados mensuráveis definidos
+- [ ] A especificação não inclui detalhes de implementação
 
 ## Notes
 

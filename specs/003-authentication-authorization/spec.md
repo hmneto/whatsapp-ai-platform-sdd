@@ -15,6 +15,13 @@
 - Q: Como tratar usuários, conversas e mensagens demonstrativas existentes? → A: Zerar esses dados antes da ativação e iniciar a aplicação sem o histórico demonstrativo; não transferir automaticamente esses recursos para contas reais.
 - Q: Qual política temporal deve encerrar uma sessão? → A: Expirar após 30 minutos sem atividade ou ao atingir 12 horas desde o início, o que ocorrer primeiro.
 - Q: Como transportar a sessão autenticada no navegador sem expor o token na interface ou no corpo da API? → A: Usar um cookie de sessão protegido, enviado pelo navegador, sem expor o token à página, ao JavaScript, ao corpo de respostas ou aos logs.
+### Session 2026-12-23
+
+- Q: Uma conta pode manter várias sessões válidas e quais são encerradas no logout? → A: Permitir sessões independentes em vários navegadores/dispositivos; o logout invalida somente a sessão usada naquela instância do navegador.
+- Q: O que ocorre com uma mensagem já aceita quando a sessão termina durante a geração da resposta? → A: O turno continua normalmente e suas mensagens são persistidas na conversa da conta; a resposta pode ser consultada após novo login.
+- Q: Como impedir que outro site envie ações usando o cookie de sessão do navegador? → A: Exigir um token CSRF vinculado à sessão em operações autenticadas que alteram estado e validar a origem no cadastro e no login.
+- Q: Como reduzir enumeração de contas e tentativas automatizadas de autenticação? → A: Exigir confirmação de posse do e-mail antes de habilitar a conta, não revelar no cadastro se o endereço já existe e limitar tentativas de cadastro e login.
+- Q: Quais identificadores devem ser considerados ao limitar tentativas repetidas? → A: Aplicar limites temporários por conta/endereço e por rede de origem; definir os limiares e a duração no planejamento antes da implementação.
 - Q: Quais operações de conversas e mensagens devem ser autorizadas nesta feature? → A: Aplicar autorização às operações existentes de listar/criar conversas, consultar histórico e enviar mensagens; não acrescentar alteração nem exclusão de conversas ou mensagens.
 - Q: Como avaliar usabilidade sem inferir resultados de uma população de usuários? → A: Conduzir sessões guiadas reproduzíveis, registrar cada fluxo e seu tempo, e aprovar uma sessão somente se cadastro, login e logout forem concluídos sem ajuda, cada um em até dois minutos.
 - Q: Quais partes da identidade demonstrativa devem sair da aplicação? → A: Remover também `GET /api/demo-users` e componentes usados exclusivamente por essa identidade; preservar componentes compartilhados pelo chat e pelos provedores.
@@ -31,10 +38,11 @@ Como novo usuário, quero criar uma conta individual e entrar com minhas credenc
 
 **Acceptance Scenarios**:
 
-1. **Given** uma pessoa informa um e-mail único e uma senha com pelo menos 12 caracteres, **When** conclui o cadastro, **Then** uma conta individual é criada e ela pode iniciar uma sessão autenticada.
+1. **Given** uma pessoa informa um e-mail e uma senha com pelo menos 12 caracteres, **When** solicita cadastro, **Then** recebe instruções para confirmar a posse do e-mail e não pode iniciar sessão nem acessar recursos privados antes dessa confirmação.
 2. **Given** uma conta existente, **When** o usuário informa credenciais válidas, **Then** entra na aplicação e recebe acesso somente à própria área privada.
-3. **Given** já existe uma conta com o mesmo identificador, **When** outra pessoa tenta cadastrá-lo, **Then** o cadastro é recusado sem criar uma segunda conta.
-4. **Given** credenciais inválidas, **When** a pessoa tenta entrar, **Then** recebe uma mensagem genérica que não revela se a conta existe nem qual campo falhou.
+3. **Given** já existe uma conta com o mesmo identificador, **When** outra pessoa tenta cadastrá-lo, **Then** a resposta externa não revela que o endereço já está cadastrado e nenhuma segunda conta é criada.
+4. **Given** um endereço ainda não confirmado ou credenciais inválidas, **When** a pessoa tenta entrar, **Then** recebe uma mensagem genérica que não revela se a conta existe nem qual campo falhou.
+5. **Given** uma pessoa confirma a posse do e-mail informado no cadastro, **When** tenta entrar com credenciais válidas, **Then** pode iniciar uma sessão autenticada.
 
 ---
 
@@ -104,12 +112,12 @@ Como usuário autenticado, quero continuar usando o chat com os provedores já d
 
 ### Functional Requirements
 
-- **FR-001**: O sistema MUST permitir cadastro de conta individual com um e-mail único e uma senha de pelo menos 12 caracteres.
+- **FR-001**: O sistema MUST permitir cadastro de conta individual com um e-mail único e uma senha de pelo menos 12 caracteres; a conta MUST permanecer sem acesso privado até a confirmação da posse do e-mail.
 - **FR-002**: O sistema MUST garantir que cada identificador de conta seja único após normalização; o identificador padrão desta especificação é um endereço de e-mail.
 - **FR-003**: O sistema MUST armazenar senhas de forma que o valor original não possa ser recuperado do armazenamento e MUST comparar credenciais sem expor a representação armazenada.
 - **FR-004**: O sistema MUST permitir login e MUST rejeitar credenciais inválidas com uma resposta genérica que não permita distinguir conta inexistente de senha incorreta.
 - **FR-005**: O sistema MUST estabelecer a identidade de operações privadas somente a partir de uma sessão autenticada validada pelo servidor, nunca de um identificador de usuário fornecido pelo cliente.
-- **FR-006**: O sistema MUST permitir logout e invalidar a sessão encerrada antes de autorizar qualquer solicitação privada subsequente.
+- **FR-006**: O sistema MUST permitir logout e invalidar somente a sessão usada naquela instância do navegador antes de autorizar qualquer solicitação privada subsequente. Sessões independentes da mesma conta em outros navegadores/dispositivos MUST permanecer válidas.
 - **FR-007**: O sistema MUST expirar uma sessão após 30 minutos sem atividade ou após 12 horas desde seu início, o que ocorrer primeiro.
 - **FR-008**: O sistema MUST proteger páginas e operações privadas; páginas solicitadas sem autenticação MUST encaminhar para login e operações privadas sem autenticação MUST recusar a solicitação sem retornar dados privados.
 - **FR-009**: O sistema MUST autorizar, pela propriedade da conta autenticada, as operações existentes de listar e criar conversas, consultar mensagens do histórico e enviar mensagens; tentativas não autorizadas MUST revelar nenhum conteúdo nem alterar recursos alheios. Esta feature MUST NOT acrescentar operações de alteração ou exclusão de conversas ou mensagens.
@@ -119,10 +127,12 @@ Como usuário autenticado, quero continuar usando o chat com os provedores já d
 - **FR-013**: Antes de disponibilizar autenticação real, o sistema MUST apagar os usuários, conversas e mensagens demonstrativos existentes; novas contas MUST iniciar sem histórico legado e nenhum recurso demonstrativo pode ser atribuído a uma conta real.
 - **FR-014**: O sistema MUST preservar envio de mensagens, respostas, histórico ordenado e isolamento entre proprietários existentes no chat.
 - **FR-015**: A troca de identidade MUST preservar os provedores Fake, Ollama e OpenRouter, bem como o mapeamento seguro de falhas e o limite de tempo já definidos.
-- **FR-016**: O sistema MUST preservar a regra de um turno em processamento por conversa, a rejeição de concorrentes e o descarte de respostas tardias quando a sessão de proteção do turno for perdida.
+- **FR-016**: O sistema MUST preservar a regra de um turno em processamento por conversa, a rejeição de concorrentes e o descarte de respostas tardias quando a sessão de proteção do turno for perdida. Uma vez aceita e iniciada, uma mensagem MUST continuar sendo processada mesmo que a sessão de autenticação do navegador termine; o turno e sua resposta MUST ser persistidos na conversa da conta, disponíveis após novo login.
 - **FR-017**: A aplicação MUST continuar registrando falhas e duração de chamadas a provedores de modo útil para diagnóstico, sem incluir conteúdo de mensagens ou credenciais.
 - **FR-018**: O sistema MUST manter a interface de cadastro, login e logout e MUST encaminhar usuários não autenticados para a tela de login quando tentarem acessar o chat.
 - **FR-019**: A autenticação real MUST ser obrigatória para todas as operações privadas; nenhum caminho de compatibilidade com identidades demonstrativas poderá contornar a autenticação.
+- **FR-020**: Operações autenticadas que alteram estado MUST exigir um token CSRF válido vinculado à sessão. Cadastro e login MUST validar que a origem da solicitação corresponde à origem configurada da aplicação. Solicitações sem token CSRF válido ou com origem rejeitada MUST ser recusadas sem alterar estado.
+- **FR-021**: O sistema MUST exigir confirmação da posse do e-mail antes de habilitar uma conta para login ou acesso privado. Respostas de cadastro MUST NOT revelar se um endereço já possui conta. O sistema MUST limitar temporariamente tentativas repetidas de cadastro e login por conta/endereço e por rede de origem; limiares e duração MUST ser definidos no planejamento antes da implementação. Tentativas bloqueadas MUST ser recusadas sem revelar se a conta existe.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -137,7 +147,7 @@ Como usuário autenticado, quero continuar usando o chat com os provedores já d
 
 ### Measurable Outcomes
 
-- **SC-001**: Em 100% dos cenários de cadastro e login válidos automatizados, uma conta única consegue entrar e acessar sua área privada.
+- **SC-001**: Em 100% dos cenários automatizados com cadastro confirmado e credenciais válidas, uma conta única consegue entrar e acessar sua área privada; antes da confirmação do e-mail, o acesso privado é recusado.
 - **SC-002**: Em 100% dos cenários automatizados de credenciais inválidas, a solicitação é recusada sem indicar se a conta existe ou se a senha está incorreta.
 - **SC-003**: Em 100% dos cenários automatizados sem sessão válida, nenhuma página ou operação privada retorna conteúdo protegido.
 - **SC-004**: Em 100% dos cenários automatizados de acesso entre contas, a listagem contém somente conversas da conta autenticada; tentativas de consultar o histórico ou enviar mensagens para conversas alheias são recusadas sem revelar conteúdo nem alterar recursos.
@@ -147,11 +157,13 @@ Como usuário autenticado, quero continuar usando o chat com os provedores já d
 - **SC-008**: Na ativação da autenticação real, 100% dos usuários, conversas e mensagens demonstrativos existentes são removidos, novas contas começam sem histórico legado e nenhum recurso demonstrativo é associado a uma conta real.
 - **SC-009**: Em cada sessão de avaliação guiada, sob as condições e cenários definidos abaixo, o participante conclui sem ajuda o cadastro, o login e o logout, cada fluxo em até 2 minutos. O avaliador registra duração, conclusão e qualquer assistência para cada fluxo; uma sessão é aprovada somente se os três forem concluídos sem assistência dentro do limite. Os resultados descrevem somente as sessões realizadas e não são generalizados como percentual de uma população.
 - **SC-010**: Em 100% dos cenários de validação, uma sessão deixa de autorizar acesso após 30 minutos sem atividade ou após 12 horas desde seu início, o que ocorrer primeiro.
+- **SC-011**: Em 100% dos cenários automatizados de proteção CSRF, operações autenticadas que alteram estado sem token válido e cadastro/login com origem rejeitada são recusados sem alterar estado.
+- **SC-012**: Em 100% dos cenários automatizados, contas sem confirmação de posse do e-mail não conseguem autenticar-se nem acessar recursos privados; respostas de cadastro para endereços disponíveis e já cadastrados não revelam essa diferença; tentativas acima do limite definido são recusadas.
 
 ## Assumptions
 
 - O identificador de conta será um endereço de e-mail normalizado e único; não haverá autenticação social neste incremento.
-- O cadastro e a autenticação usam uma senha definida pelo próprio usuário; redefinição de senha, MFA e verificação por e-mail ficam fora do escopo salvo aprovação explícita.
+- O cadastro e a autenticação usam uma senha definida pelo próprio usuário; redefinição de senha e MFA ficam fora do escopo. A confirmação de posse do e-mail é obrigatória antes da conta poder autenticar-se.
 - A interface existente do chat continuará sendo o cliente para as contas autenticadas.
 - As garantias de histórico, propriedade, concorrência, provedores, falhas, timeouts e observabilidade das features 001 e 002 continuam obrigatórias.
 - Usuários, conversas e mensagens demonstrativos serão removidos antes da ativação da autenticação real; a feature não exige importação nem transferência desses dados.
@@ -170,6 +182,6 @@ Como usuário autenticado, quero continuar usando o chat com os provedores já d
 
 - Transferência de usuários, conversas ou mensagens demonstrativas para contas reais.
 - Operações para alterar ou excluir conversas ou mensagens; a autorização cobre somente as operações já existentes.
-- Recuperação ou redefinição de senha, autenticação multifator, login social, verificação de e-mail e papéis administrativos.
+- Recuperação ou redefinição de senha, autenticação multifator, login social e papéis administrativos.
 - Alterações nos contratos dos provedores de IA ou nas funcionalidades de chat além do que for estritamente necessário para exigir autenticação real e preservar as garantias existentes.
 - Integração real com WhatsApp ou outros canais de comunicação.
