@@ -45,7 +45,7 @@
 
 ### Implementation for User Story 1
 
-- [ ] T007 [US1] Add os modelos `Account` e `AuthSession` e a migration aprovada de reset em `backend/app/infrastructure/models.py` e `backend/alembic/versions/0002_real_authentication.py`; definir `Account.id`, `Account.email_normalized`, `Account.password_hash`, `Account.created_at`, `AuthSession.id`, `AuthSession.account_id`, `AuthSession.token_digest`, `AuthSession.csrf_token_digest`, `AuthSession.created_at` e `AuthSession.last_activity_at` conforme as definições canônicas de `specs/003-authentication-authorization/data-model.md` (§Account e §AuthSession); apagar conversas/mensagens antes de `demo_users`, trocar FK de `Conversation.owner_id` para `Account.id` e remover o seed demonstrativo de `backend/app/infrastructure/seed.py` e `backend/app/main.py`.
+- [ ] T007 [US1] Add os modelos `Account` e `AuthSession` e a migration aprovada de reset em `backend/app/infrastructure/models.py` e `backend/alembic/versions/0002_real_authentication.py`; definir `Account.id`, `Account.email_normalized`, `Account.password_hash`, `Account.created_at`, `AuthSession.id`, `AuthSession.account_id`, `AuthSession.token_digest`, `AuthSession.csrf_token_digest`, `AuthSession.created_at` e `AuthSession.last_activity_at` conforme as definições canônicas de `specs/003-authentication-authorization/data-model.md` (§Account e §AuthSession); apagar conversas/mensagens antes de `demo_users`, trocar FK de `Conversation.owner_id` para `Account.id`, remover o seed demonstrativo do startup em `backend/app/infrastructure/seed.py` e `backend/app/main.py`, e remover a CLI exclusiva de seed em `backend/app/seed_cli.py`.
 - [ ] T008 [US1] Implementar regras de conta/e-mail e hash/verify Argon2id em `backend/app/domain/accounts.py` e `backend/app/infrastructure/password_hashing.py`, mantendo `Account.email_normalized` e `Account.password_hash` conforme `specs/003-authentication-authorization/data-model.md` (§Account) e a senha mínima da spec.
 - [ ] T009 [US1] Implementar portas, repositório e casos de uso para cadastro, login, emissão de token opaco, digest de sessão e resolução da conta em `backend/app/application/ports.py`, `backend/app/application/authentication.py` e `backend/app/infrastructure/auth_repository.py`, usando `AuthSession.account_id`, `AuthSession.token_digest`, `AuthSession.csrf_token_digest`, `AuthSession.created_at` e `AuthSession.last_activity_at` conforme `specs/003-authentication-authorization/data-model.md` (§AuthSession).
 - [ ] T010 [US1] Implementar `POST /api/auth/register`, `POST /api/auth/login` e `GET /api/auth/me` em `backend/app/interfaces/api/auth_routes.py`, compor dependências em `backend/app/main.py` e validar origem; emitir apenas cookie `HttpOnly`, `Secure` em HTTPS e `SameSite=Lax`, sem token de sessão em corpo de resposta.
@@ -63,14 +63,14 @@
 
 > Escrever estes testes antes dos ajustes de autorização e interface.
 
-- [ ] T012 [P] [US2] Add testes de API para `401` sem sessão, `404` em recurso alheio, ignorar IDs enviados pelo cliente e preservar histórico em `backend/tests/api/test_conversation_ownership.py`.
+- [ ] T012 [P] [US2] Add testes de API para `401` sem sessão, `404` em recurso alheio, ignorar IDs enviados pelo cliente, confirmar que `GET /api/demo-users` não está disponível e preservar histórico em `backend/tests/api/test_conversation_ownership.py`.
 - [ ] T013 [P] [US2] Add regressão de integração que verifica propriedade por conta e ausência de acesso cruzado a conversas/mensagens em `backend/tests/integration/test_conversation_ownership.py`.
 - [ ] T014 [P] [US2] Add E2E com duas contas, listas e históricos independentes, retomada da conversa após recarga e tentativa de URL alheia em `backend/tests/e2e/test_authenticated_chat.py`.
 
 ### Implementation for User Story 2
 
-- [ ] T015 [US2] Adaptar consultas e rotas de conversa para receber somente o `account_id` autenticado e preservar 404 para conversa alheia em `backend/app/infrastructure/repositories.py`, `backend/app/application/conversations.py` e `backend/app/interfaces/api/routes.py`; manter `Conversation.id`, `Conversation.owner_id`, `Conversation.created_at`, `Conversation.updated_at`, `Conversation.next_sequence` e `Conversation.turn_lock_key` conforme `specs/003-authentication-authorization/data-model.md` (§Conversation), e manter `Message.id`, `Message.conversation_id`, `Message.sequence_number`, `Message.role`, `Message.content` e `Message.created_at` conforme `specs/003-authentication-authorization/data-model.md` (§Message).
-- [ ] T016 [US2] Integrar o chat autenticado à interface, carregar conversas da conta corrente e remover `X-Demo-User-Id`, seletor e chamadas a `/api/demo-users` em `backend/app/interfaces/web/static/app.js` e `backend/app/interfaces/web/static/index.html`.
+- [ ] T015 [US2] Adaptar consultas e rotas de conversa para receber somente o `account_id` autenticado e preservar 404 para conversa alheia em `backend/app/infrastructure/repositories.py`, `backend/app/application/conversations.py` e `backend/app/interfaces/api/routes.py`; remover `GET /api/demo-users`, `list_demo_users` e o tratamento do header `X-Demo-User-Id` em `backend/app/interfaces/api/routes.py`, `backend/app/interfaces/api/schemas.py`, `backend/app/application/conversations.py`, `backend/app/application/ports.py` e `backend/app/infrastructure/repositories.py`; manter `Conversation.id`, `Conversation.owner_id`, `Conversation.created_at`, `Conversation.updated_at`, `Conversation.next_sequence` e `Conversation.turn_lock_key` conforme `specs/003-authentication-authorization/data-model.md` (§Conversation), e manter `Message.id`, `Message.conversation_id`, `Message.sequence_number`, `Message.role`, `Message.content` e `Message.created_at` conforme `specs/003-authentication-authorization/data-model.md` (§Message).
+- [ ] T016 [US2] Integrar o chat autenticado à interface, carregar conversas da conta corrente e remover o seletor de identidade, chamadas a `/api/demo-users` e envio de `X-Demo-User-Id` em `backend/app/interfaces/web/static/app.js` e `backend/app/interfaces/web/static/index.html`, preservando controles compartilhados do chat.
 
 **Checkpoint**: API e interface usam exclusivamente a conta de sessão; histórico próprio permanece ordenado e recurso alheio não é revelado.
 
@@ -113,7 +113,7 @@
 
 ### Implementation for User Story 4
 
-- [ ] T027 [US4] Atualizar fixtures e clientes dos testes existentes para criar contas/sessões sem enfraquecer as assertions de histórico, concorrência ou falha em `backend/tests/conftest.py`, `backend/tests/api/` e `backend/tests/e2e/`.
+- [ ] T027 [US4] Atualizar fixtures e clientes para criar contas/sessões, removendo dependências de `GET /api/demo-users` e `X-Demo-User-Id` sem enfraquecer as assertions de histórico, concorrência ou falha em `backend/tests/api/test_conversation_api.py`, `backend/tests/api/test_conversation_concurrency.py`, `backend/tests/api/test_conversation_history_api.py`, `backend/tests/api/test_missing_openrouter_key.py`, `backend/tests/api/test_provider_context_isolation.py`, `backend/tests/api/test_provider_failures.py`, `backend/tests/integration/test_conversation_lock.py`, `backend/tests/e2e/conftest.py` e `backend/tests/e2e/test_multi_process_concurrency.py`.
 - [ ] T028 [US4] Registrar eventos categorizados de sucesso/falha de auth sem PII ou segredo e preservar os eventos de duração/falha dos provedores em `backend/app/application/authentication.py`, `backend/app/interfaces/api/auth_routes.py` e `backend/app/application/conversations.py`.
 
 **Checkpoint**: suíte de regressão confirma que autenticação não muda as garantias de chat, providers, concorrência ou latência.
@@ -123,7 +123,7 @@
 **Purpose**: Validar reset e aplicação completa em banco isolado e registrar evidências observadas.
 
 - [ ] T029 Executar migrations e suíte determinística completa com `LLM_PROVIDER=fake` e banco exclusivo `*_test`, incluindo Playwright e regressões das features 001/002, e registrar comandos/contagens reais em `specs/003-authentication-authorization/quickstart.md`.
-- [ ] T030 Conduzir a avaliação guiada de cadastro, login e logout conforme o limite de até 2 minutos sem assistência da spec; registrar no `specs/003-authentication-authorization/quickstart.md` protocolo reproduzível, participantes observados, tempos, assistência e taxa calculada, sem antecipar resultados.
+- [ ] T030 Conduzir sessões reais da avaliação guiada de cadastro, login e logout nas condições e cenários de `specs/003-authentication-authorization/quickstart.md`; medir separadamente cada fluxo, registrar somente participantes/sessões observados, tempo e assistência, e aprovar cada sessão somente se os três fluxos forem concluídos sem ajuda e cada um durar até 2 minutos.
 - [ ] T031 Revisar `specs/003-authentication-authorization/quickstart.md`, `contracts/authentication-openapi.yaml`, `data-model.md` e `tasks.md` contra resultados observados, registrando reset destrutivo, limitações de downgrade e itens não executados sem inferir aprovação.
 
 ## Dependencies & Execution Order
@@ -136,7 +136,7 @@
 - **US2 (Phase 4)**: depende de US1; troca todos os caminhos de identidade demonstrativa por sessão e prova propriedade.
 - **US3 (Phase 5)**: depende de US1 e US2; encerra/revoga sessões e aplica CSRF às operações privadas do chat.
 - **US4 (Phase 6)**: depende de US1–US3; revalida as invariantes de providers, histórico, concorrência e observabilidade.
-- **Polish (Phase 7)**: depende de todas as histórias desejadas; testes e migration usam somente banco `*_test`; a avaliação guiada registra resultados observados.
+- **Polish (Phase 7)**: depende de todas as histórias desejadas; executa migration/testes somente em banco `*_test` e conduz a avaliação guiada após os fluxos de interface concluídos.
 
 ### User Story Dependencies
 
@@ -148,7 +148,7 @@
 ### Parallel Opportunities
 
 - T003–T006 podem ser escritos em paralelo em arquivos de teste distintos.
-- T012–T014 podem ser escritos em paralelo; T015 deve preceder T016.
+- T012–T014 podem ser escritos em paralelo; T015 remove a rota e o caminho backend de identidade demonstrativa, e deve preceder T016, que remove o seletor e o cliente demonstrativo.
 - T017–T019 podem ser escritos em paralelo; T020–T022 devem preceder os fluxos E2E atualizados em T023.
 - T024–T026 podem ser escritos em paralelo; T027/028 começam depois dos testes de regressão.
 - Histórias não são independentes: US2 depende de US1; US3 depende de US2; US4 depende das anteriores.
@@ -204,7 +204,7 @@ T026 authentication-log privacy tests
 2. US2 replaces demo identity across chat resources and proves ownership isolation.
 3. US3 adds server-side logout/expiry and CSRF protection.
 4. US4 runs the provider, concurrency, history and observability regression set.
-5. Phase 7 records only actual test, migration and usability-evaluation results; never run the destructive migration against an unintended database.
+5. Phase 7 runs T029 first, then T030, and T031 last because these tasks validate and update the same quickstart evidence; record only actual outcomes and never run the destructive migration against an unintended database.
 
 ## Notes
 
