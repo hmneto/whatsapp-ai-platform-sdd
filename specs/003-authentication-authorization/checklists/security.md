@@ -38,24 +38,24 @@
 ## Scenario Coverage
 
 - [x] CHK016 Estão cobertos os fluxos de cadastro/login/logout, navegação privada sem autenticação, expiração e reuso de cookie encerrado? [Coverage, Spec §US1–3, FR-006–008, FR-011, FR-018]
-- [ ] CHK017 O comportamento do browser quando a sessão expira com a página aberta está definido para chamadas de leitura e mutação? [Coverage, Spec §Edge Cases, FR-007–008, FR-018]
+- [x] CHK017 O comportamento do browser quando a sessão expira com a página aberta está definido para chamadas de leitura e mutação? [Coverage, Spec §Edge Cases, FR-007–008, FR-018]
 - [x] CHK018 As respostas para cadastro duplicado e login inválido evitam enumeração de contas de forma consistente ou documentam conscientemente a diferença? [Coverage, Ambiguity, Spec §US1, FR-004, Contract §/api/auth/register, /api/auth/login]
 
 ## Edge Case Coverage
 
-- [ ] CHK019 O resultado de duas criações simultâneas para o mesmo e-mail normalizado e do logout concorrente com outra solicitação autenticada está especificado? [Coverage, Spec §Edge Cases, FR-002, FR-006]
+- [x] CHK019 O resultado de duas criações simultâneas para o mesmo e-mail normalizado e do logout concorrente com outra solicitação autenticada está especificado? [Coverage, Spec §Edge Cases, FR-002, FR-006]
 - [ ] CHK020 Os cenários de troca/reset dos dados demonstrativos definem o resultado se a transição falhar parcialmente e se uma execução for repetida? [Coverage, Recovery Flow, Spec §FR-013, Plan §Migration and Data Reset]
 
 ## Non-Functional Requirements
 
 - [x] CHK021 Os requisitos definem proteção contra requisições cross-site para cadastro, login e mutações autenticadas, em vez de deixar CSRF somente no plano técnico? [Gap, Security, Spec §FR-008, FR-012, Plan §Architecture]
 - [x] CHK022 Os requisitos definem se tentativas repetidas de login devem ser limitadas ou se proteção contra força bruta fica explicitamente fora do escopo? [Gap, Security, Spec §FR-004, Assumptions, Out of Scope]
-- [ ] CHK023 As regras de registros definem quais eventos de autenticação são observáveis e quais dados pessoais, tokens e resultados sensíveis devem ser excluídos? [Completeness, Security, Spec §FR-012, FR-017, SC-006]
+- [x] CHK023 As regras de registros definem quais eventos de autenticação são observáveis e quais dados pessoais, tokens e resultados sensíveis devem ser excluídos? [Completeness, Security, Spec §FR-012, FR-017, SC-006]
 - [ ] CHK024 Os requisitos da interface incluem comportamento de erros e necessidades de acessibilidade para formulários de cadastro/login e aviso de sessão expirada? [Completeness, UX, Spec §FR-018, User Story 1, User Story 3]
 
 ## Dependencies & Assumptions
 
-- [x] CHK025 As premissas de e-mail sem verificação, ausência de recuperação de senha e ausência de MFA estão explicitamente aceitas para o público desta versão? [Assumption, Spec §Assumptions, Out of Scope]
+- [ ] CHK025 As premissas de e-mail sem verificação, ausência de recuperação de senha e ausência de MFA estão explicitamente aceitas para o público desta versão? [Assumption, Spec §Assumptions, Out of Scope]
 - [x] CHK026 O uso do cookie `Secure` distingue claramente execução local e implantação HTTPS sem enfraquecer o requisito de transporte protegido em produção? [Dependency, Clarity, Spec §FR-012, Plan §Technical Context, Contract §SessionCookie]
 
 ## Ambiguities & Conflicts

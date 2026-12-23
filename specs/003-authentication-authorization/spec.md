@@ -22,6 +22,11 @@
 - Q: Como impedir que outro site envie ações usando o cookie de sessão do navegador? → A: Exigir um token CSRF vinculado à sessão em operações autenticadas que alteram estado e validar a origem no cadastro e no login.
 - Q: Como reduzir enumeração de contas e tentativas automatizadas de autenticação? → A: Exigir confirmação de posse do e-mail antes de habilitar a conta, não revelar no cadastro se o endereço já existe e limitar tentativas de cadastro e login.
 - Q: Quais identificadores devem ser considerados ao limitar tentativas repetidas? → A: Aplicar limites temporários por conta/endereço e por rede de origem; definir os limiares e a duração no planejamento antes da implementação.
+- Q: O que a interface deve fazer se a sessão expirar enquanto o chat continua aberto? → A: Ao receber `401` de uma operação privada, redirecionar para login e informar que a sessão expirou.
+- Q: Quais eventos de autenticação devem ser registrados sem armazenar dados pessoais ou segredos? → A: Registrar categorias de cadastro, login, verificação de e-mail, ciclo de sessão, bloqueio por tentativas e rejeição CSRF, usando apenas correlação aleatória de requisição e sem dados pessoais, credenciais, tokens ou conteúdo.
+- Q: O que ocorre se logout e criação de conversa acontecem ao mesmo tempo? → A: Se o logout for confirmado antes da criação, a conversa não é persistida; a interface permanece no login e descarta respostas privadas tardias. Mensagens já aceitas seguem o pipeline próprio definido em FR-016.
+- Q: O que ocorre quando dois cadastros usam simultaneamente o mesmo e-mail normalizado? → A: Criar no máximo uma conta e responder aos pedidos sem revelar qual encontrou o endereço já cadastrado.
+- Q: Como a pessoa confirma que tem acesso ao e-mail usado no cadastro? → A: Enviar um link temporário de uso único; ao abri-lo, a pessoa confirma o endereço e pode entrar. Definir a validade exata no planejamento antes da implementação.
 - Q: Quais operações de conversas e mensagens devem ser autorizadas nesta feature? → A: Aplicar autorização às operações existentes de listar/criar conversas, consultar histórico e enviar mensagens; não acrescentar alteração nem exclusão de conversas ou mensagens.
 - Q: Como avaliar usabilidade sem inferir resultados de uma população de usuários? → A: Conduzir sessões guiadas reproduzíveis, registrar cada fluxo e seu tempo, e aprovar uma sessão somente se cadastro, login e logout forem concluídos sem ajuda, cada um em até dois minutos.
 - Q: Quais partes da identidade demonstrativa devem sair da aplicação? → A: Remover também `GET /api/demo-users` e componentes usados exclusivamente por essa identidade; preservar componentes compartilhados pelo chat e pelos provedores.
@@ -38,11 +43,11 @@ Como novo usuário, quero criar uma conta individual e entrar com minhas credenc
 
 **Acceptance Scenarios**:
 
-1. **Given** uma pessoa informa um e-mail e uma senha com pelo menos 12 caracteres, **When** solicita cadastro, **Then** recebe instruções para confirmar a posse do e-mail e não pode iniciar sessão nem acessar recursos privados antes dessa confirmação.
+1. **Given** uma pessoa informa um e-mail e uma senha com pelo menos 12 caracteres, **When** solicita cadastro, **Then** recebe um link de confirmação de uso único e validade limitada; não pode iniciar sessão nem acessar recursos privados antes de abri-lo com sucesso.
 2. **Given** uma conta existente, **When** o usuário informa credenciais válidas, **Then** entra na aplicação e recebe acesso somente à própria área privada.
 3. **Given** já existe uma conta com o mesmo identificador, **When** outra pessoa tenta cadastrá-lo, **Then** a resposta externa não revela que o endereço já está cadastrado e nenhuma segunda conta é criada.
 4. **Given** um endereço ainda não confirmado ou credenciais inválidas, **When** a pessoa tenta entrar, **Then** recebe uma mensagem genérica que não revela se a conta existe nem qual campo falhou.
-5. **Given** uma pessoa confirma a posse do e-mail informado no cadastro, **When** tenta entrar com credenciais válidas, **Then** pode iniciar uma sessão autenticada.
+5. **Given** uma pessoa abre dentro da validade o link de uso único enviado ao e-mail informado no cadastro, **When** confirma o endereço e tenta entrar com credenciais válidas, **Then** pode iniciar uma sessão autenticada.
 
 ---
 
@@ -99,7 +104,10 @@ Como usuário autenticado, quero continuar usando o chat com os provedores já d
 
 - Duas tentativas simultâneas de cadastro usam o mesmo identificador de conta.
 - Uma pessoa tenta descobrir se um identificador de conta existe por meio de cadastro ou login.
-- Uma sessão expira enquanto uma página do chat está aberta.
+- Um link de confirmação de e-mail expirado ou já utilizado é apresentado novamente.
+- Uma sessão expira enquanto uma página do chat está aberta; ao receber `401` de uma operação privada, a interface redireciona para login e informa que a sessão expirou.
+- Logout e criação de conversa podem ocorrer ao mesmo tempo; se o logout for confirmado primeiro, a criação é recusada e não persiste.
+- Uma resposta privada de leitura recebida após o logout não deve ser exibida nem reabrir o chat.
 - Logout acontece enquanto outra aba ainda mantém uma cópia da sessão.
 - Um usuário autenticado tenta usar o identificador demonstrativo de outra pessoa.
 - Conversas antigas pertencem a identidades demonstrativas que não comprovam identidade real.
@@ -113,7 +121,7 @@ Como usuário autenticado, quero continuar usando o chat com os provedores já d
 ### Functional Requirements
 
 - **FR-001**: O sistema MUST permitir cadastro de conta individual com um e-mail único e uma senha de pelo menos 12 caracteres; a conta MUST permanecer sem acesso privado até a confirmação da posse do e-mail.
-- **FR-002**: O sistema MUST garantir que cada identificador de conta seja único após normalização; o identificador padrão desta especificação é um endereço de e-mail.
+- **FR-002**: O sistema MUST garantir que cada identificador de conta seja único após normalização; o identificador padrão desta especificação é um endereço de e-mail. Tentativas simultâneas de cadastro com o mesmo endereço MUST criar no máximo uma conta e MUST receber respostas externas que não revelem qual tentativa encontrou uma conta existente.
 - **FR-003**: O sistema MUST armazenar senhas de forma que o valor original não possa ser recuperado do armazenamento e MUST comparar credenciais sem expor a representação armazenada.
 - **FR-004**: O sistema MUST permitir login e MUST rejeitar credenciais inválidas com uma resposta genérica que não permita distinguir conta inexistente de senha incorreta.
 - **FR-005**: O sistema MUST estabelecer a identidade de operações privadas somente a partir de uma sessão autenticada validada pelo servidor, nunca de um identificador de usuário fornecido pelo cliente.
@@ -128,11 +136,13 @@ Como usuário autenticado, quero continuar usando o chat com os provedores já d
 - **FR-014**: O sistema MUST preservar envio de mensagens, respostas, histórico ordenado e isolamento entre proprietários existentes no chat.
 - **FR-015**: A troca de identidade MUST preservar os provedores Fake, Ollama e OpenRouter, bem como o mapeamento seguro de falhas e o limite de tempo já definidos.
 - **FR-016**: O sistema MUST preservar a regra de um turno em processamento por conversa, a rejeição de concorrentes e o descarte de respostas tardias quando a sessão de proteção do turno for perdida. Uma vez aceita e iniciada, uma mensagem MUST continuar sendo processada mesmo que a sessão de autenticação do navegador termine; o turno e sua resposta MUST ser persistidos na conversa da conta, disponíveis após novo login.
-- **FR-017**: A aplicação MUST continuar registrando falhas e duração de chamadas a provedores de modo útil para diagnóstico, sem incluir conteúdo de mensagens ou credenciais.
-- **FR-018**: O sistema MUST manter a interface de cadastro, login e logout e MUST encaminhar usuários não autenticados para a tela de login quando tentarem acessar o chat.
+- **FR-017**: A aplicação MUST registrar eventos categorizados de tentativa/resultado de cadastro, login e verificação de e-mail; criação, revogação e expiração de sessão; bloqueio por limite de tentativas; rejeição CSRF; e falhas/duração de chamadas a provedores. Os registros MUST usar somente um identificador aleatório de correlação de requisição e MUST NOT conter e-mail, IP, identificador de conta/sessão, senha, token de verificação, token CSRF, credenciais de provedor ou conteúdo de mensagens.
+- **FR-018**: O sistema MUST manter a interface de cadastro, login e logout e MUST encaminhar usuários não autenticados para a tela de login quando tentarem acessar o chat. Se uma operação privada retornar `401` enquanto a página do chat está aberta, a interface MUST redirecionar para login e informar que a sessão expirou. Após logout, a interface MUST permanecer no login e descartar respostas privadas tardias, sem reexibir o chat ou seu conteúdo.
 - **FR-019**: A autenticação real MUST ser obrigatória para todas as operações privadas; nenhum caminho de compatibilidade com identidades demonstrativas poderá contornar a autenticação.
 - **FR-020**: Operações autenticadas que alteram estado MUST exigir um token CSRF válido vinculado à sessão. Cadastro e login MUST validar que a origem da solicitação corresponde à origem configurada da aplicação. Solicitações sem token CSRF válido ou com origem rejeitada MUST ser recusadas sem alterar estado.
 - **FR-021**: O sistema MUST exigir confirmação da posse do e-mail antes de habilitar uma conta para login ou acesso privado. Respostas de cadastro MUST NOT revelar se um endereço já possui conta. O sistema MUST limitar temporariamente tentativas repetidas de cadastro e login por conta/endereço e por rede de origem; limiares e duração MUST ser definidos no planejamento antes da implementação. Tentativas bloqueadas MUST ser recusadas sem revelar se a conta existe.
+- **FR-022**: Se uma solicitação de criação de conversa e o logout ocorrerem simultaneamente, uma criação cuja confirmação ocorra depois da confirmação do logout MUST ser recusada sem persistir conversa. Se a criação for confirmada primeiro, a conversa permanece pertencendo à conta; o logout impede solicitações privadas subsequentes daquela sessão.
+- **FR-023**: A confirmação de e-mail MUST usar um link temporário de uso único enviado ao endereço informado. Abrir um link válido confirma a posse e habilita o login; links expirados ou já utilizados MUST ser recusados sem habilitar a conta. A duração da validade MUST ser definida no planejamento antes da implementação.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -159,6 +169,10 @@ Como usuário autenticado, quero continuar usando o chat com os provedores já d
 - **SC-010**: Em 100% dos cenários de validação, uma sessão deixa de autorizar acesso após 30 minutos sem atividade ou após 12 horas desde seu início, o que ocorrer primeiro.
 - **SC-011**: Em 100% dos cenários automatizados de proteção CSRF, operações autenticadas que alteram estado sem token válido e cadastro/login com origem rejeitada são recusados sem alterar estado.
 - **SC-012**: Em 100% dos cenários automatizados, contas sem confirmação de posse do e-mail não conseguem autenticar-se nem acessar recursos privados; respostas de cadastro para endereços disponíveis e já cadastrados não revelam essa diferença; tentativas acima do limite definido são recusadas.
+- **SC-013**: Em 100% dos cenários automatizados de expiração com o chat aberto, após uma operação privada receber `401`, a interface redireciona para login e apresenta o aviso de sessão expirada.
+- **SC-014**: Em 100% dos cenários automatizados de observabilidade de autenticação, os eventos categorizados de FR-017 são registrados com correlação aleatória de requisição e sem os dados pessoais, identificadores, credenciais, tokens ou conteúdo proibidos por FR-017.
+- **SC-015**: Em 100% dos cenários automatizados de logout concorrente com criação de conversa, a criação não persiste se o logout for confirmado primeiro; respostas privadas tardias não são exibidas e o chat não reabre.
+- **SC-016**: Em 100% dos cenários automatizados de confirmação de e-mail, um link válido e não utilizado habilita a conta; links expirados ou reutilizados não habilitam acesso privado.
 
 ## Assumptions
 
