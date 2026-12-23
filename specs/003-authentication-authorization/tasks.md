@@ -11,13 +11,15 @@
 **Purpose**: Preparar dependências e pontos de configuração sem alterar dados existentes.
 
 - [ ] T001 Adicionar `pwdlib[argon2]` às dependências de produção e manter dependências de teste em `backend/pyproject.toml`.
-- [ ] T002 [P] Adicionar configurações de origem pública, SMTP, segredo HMAC e políticas de cookie sem valores secretos em `backend/app/config.py`.
-- [ ] T003 [P] Documentar variáveis de ambiente e manter valores secretos fora do repositório em `.env.example`.
+- [ ] T002 [P] Adicionar configurações de origem pública, SMTP, `TRUSTED_PROXY_CIDRS`, chave obrigatória `AUTH_RATE_LIMIT_HMAC_KEY` sem default e políticas de cookie em `backend/app/config.py`.
+- [ ] T003 [P] Documentar variáveis de ambiente sem valores secretos; deixar a variável HMAC vazia/indicativa e nunca incluir material de chave em `.env.example`.
 - [ ] T004 Configurar fixture de PostgreSQL exclusivo com nome terminado em `_test`, resolução/relato não secreto de host, banco e usuário, e bloqueio de migrations destrutivas fora de teste em `backend/tests/database_test_settings.py` e `backend/tests/conftest.py`.
+
 
 ## Phase 2: Foundational
 
 **Purpose**: Criar infraestrutura comum que bloqueia as histórias até ficar pronta. Não executar migration no banco da aplicação nesta fase.
+
 
 - [ ] T005 Implementar tipos de domínio, normalização de e-mail, política de senha e erros de autenticação sem dependência de HTTP em `backend/app/domain/accounts.py`.
 - [ ] T006 Implementar os modelos SQLAlchemy e relacionamentos conforme as definições canônicas de `data-model.md`: `PendingRegistration.id`, `PendingRegistration.email_normalized`, `PendingRegistration.token_digest`, `PendingRegistration.created_at`, `PendingRegistration.expires_at`, `PendingRegistration.last_sent_at`; `Account.id`, `Account.email_normalized`, `Account.password_hash`, `Account.email_verified_at`, `Account.created_at`; `AuthSession.id`, `AuthSession.account_id`, `AuthSession.token_digest`, `AuthSession.csrf_token_digest`, `AuthSession.created_at`, `AuthSession.last_activity_at`; `AuthRateLimitWindow.id`, `AuthRateLimitWindow.operation`, `AuthRateLimitWindow.scope`, `AuthRateLimitWindow.key_digest`, `AuthRateLimitWindow.window_started_at`, `AuthRateLimitWindow.attempt_count`, `AuthRateLimitWindow.blocked_until`, `AuthRateLimitWindow.expires_at`, em `backend/app/infrastructure/models.py`.
@@ -36,21 +38,24 @@
 
 ### Tests for User Story 1
 
+
 - [ ] T011 [P] [US1] Testar normalização do e-mail, política de senha, hash Argon2id e verificação fictícia para conta inexistente em `backend/tests/unit/test_authentication.py`.
-- [ ] T012 [P] [US1] Testar cadastro pendente sem senha, digest/expiração de token, consumo único, replay, reenvio que invalida link anterior e criação concorrente de apenas uma conta em `backend/tests/integration/test_auth_registration.py`.
-- [ ] T013 [P] [US1] Testar contratos de registro, reenvio, verificação e login, respostas genéricas, Origin, rate limit, cookie e ausência de segredos nos logs conforme `contracts/authentication-openapi.yaml` em `backend/tests/api/test_auth_api.py`.
+- [ ] T012 [P] [US1] Testar cadastro pendente sem senha, digest/expiração de token, consumo único, replay, criação concorrente, UPSERT multiprocesso, redes IPv4 `/32`, IPv6 `/64`, IPv4-mapped IPv6, HMAC separado por operação/escopo, rejeição de chave ausente em produção e ausência de endereço/chave em claro em `backend/tests/integration/test_auth_registration.py`.
+- [ ] T013 [P] [US1] Testar contratos de registro, reenvio, verificação e login, respostas genéricas inclusive falha do mailer fake, Origin, rate limit, rejeição de forwarded headers spoofados de peer não confiável, cookie, presença das categorias de eventos de autenticação e ausência de segredos nos logs conforme `contracts/authentication-openapi.yaml` em `backend/tests/api/test_auth_api.py`.
+- [ ] T014 [P] [US1] Testar o fluxo navegador cadastro → link capturado pela fixture → senha → login, sem rede externa, em `backend/tests/e2e/test_auth_registration_login.py`.
 
 ### Implementation for User Story 1
 
-- [ ] T014 Implementar persistência transacional de cadastro pendente, consumo atômico de link e criação única de conta seguindo os campos canônicos `PendingRegistration.email_normalized`, `PendingRegistration.token_digest`, `PendingRegistration.created_at`, `PendingRegistration.expires_at`, `PendingRegistration.last_sent_at`, `Account.email_normalized`, `Account.password_hash`, `Account.email_verified_at`, `Account.created_at` de `data-model.md` em `backend/app/infrastructure/auth_repository.py`.
-- [ ] T015 [P] Implementar o adaptador SMTP TLS e o mailer fake acessível somente por fixture de teste, sem endpoint de caixa postal, em `backend/app/infrastructure/email_sender.py`.
-- [ ] T016 [P] Implementar hash Argon2id, verificação de senha e caminho de custo comparável quando a conta não existe em `backend/app/infrastructure/password_hashing.py`.
-- [ ] T017 Implementar registro, reenvio, confirmação de link e login; respostas públicas genéricas; limites de 24 horas e senha mínima definida na spec; falha segura de entrega e criação de sessão somente no login em `backend/app/application/authentication.py`.
-- [ ] T018 Implementar contadores PostgreSQL atômicos entre processos, chave HMAC sem e-mail/IP em claro e os limites definidos em `plan.md`, seguindo os campos canônicos `AuthRateLimitWindow.operation`, `AuthRateLimitWindow.scope`, `AuthRateLimitWindow.key_digest`, `AuthRateLimitWindow.window_started_at`, `AuthRateLimitWindow.attempt_count`, `AuthRateLimitWindow.blocked_until`, `AuthRateLimitWindow.expires_at` de `data-model.md`, em `backend/app/infrastructure/rate_limiter.py`.
-- [ ] T019 Expor `POST /api/auth/register`, `/api/auth/verification/resend`, `/api/auth/verify-email` e `/api/auth/login` com os status e schemas de `contracts/authentication-openapi.yaml` em `backend/app/interfaces/api/auth_routes.py`.
-- [ ] T020 Criar telas acessíveis de cadastro, confirmação/definição da senha e login, removendo qualquer campo de identidade demonstrativa, em `backend/app/interfaces/web/static/register.html`, `backend/app/interfaces/web/static/verify-email.html` e `backend/app/interfaces/web/static/login.html`.
-- [ ] T021 Integrar as páginas, rotas e dependências de autenticação na aplicação sem emitir sessão no cadastro ou na confirmação em `backend/app/main.py`.
-- [ ] T022 [P] Testar o fluxo navegador cadastro → link capturado pela fixture → senha → login, sem rede externa, em `backend/tests/e2e/test_auth_registration_login.py`.
+
+- [ ] T015 [US1] Implementar persistência transacional de cadastro pendente, consumo atômico de link e criação única de conta seguindo os campos canônicos `PendingRegistration.email_normalized`, `PendingRegistration.token_digest`, `PendingRegistration.created_at`, `PendingRegistration.expires_at`, `PendingRegistration.last_sent_at`, `Account.email_normalized`, `Account.password_hash`, `Account.email_verified_at`, `Account.created_at` de `data-model.md` em `backend/app/infrastructure/auth_repository.py`.
+- [ ] T016 [P] [US1] Implementar o adaptador SMTP TLS e o mailer fake acessível somente por fixture de teste, sem endpoint de caixa postal, em `backend/app/infrastructure/email_sender.py`.
+- [ ] T017 [P] [US1] Implementar hash Argon2id, verificação de senha e caminho de custo comparável quando a conta não existe em `backend/app/infrastructure/password_hashing.py`.
+- [ ] T018 [US1] Implementar registro, reenvio, confirmação de link e login; respostas públicas genéricas; limites de 24 horas e senha mínima definida na spec; falha segura de entrega e criação de sessão somente no login em `backend/app/application/authentication.py`.
+- [ ] T019 [US1] Implementar contadores PostgreSQL atômicos entre processos, origem respeitando `TRUSTED_PROXY_CIDRS`, agrupamento IPv4 `/32`/IPv6 `/64`, normalização IPv4-mapped IPv6 e HMAC-SHA-256 com `AUTH_RATE_LIMIT_HMAC_KEY` dedicado/obrigatório, seguindo os campos canônicos `AuthRateLimitWindow.operation`, `AuthRateLimitWindow.scope`, `AuthRateLimitWindow.key_digest`, `AuthRateLimitWindow.window_started_at`, `AuthRateLimitWindow.attempt_count`, `AuthRateLimitWindow.blocked_until`, `AuthRateLimitWindow.expires_at` de `data-model.md`, em `backend/app/infrastructure/rate_limiter.py`.
+- [ ] T020 [US1] Expor `POST /api/auth/register`, `/api/auth/verification/resend`, `/api/auth/verify-email` e `/api/auth/login` com os status e schemas de `contracts/authentication-openapi.yaml` em `backend/app/interfaces/api/auth_routes.py`.
+- [ ] T021 [US1] Criar telas acessíveis de cadastro, confirmação/definição da senha e login, removendo qualquer campo de identidade demonstrativa, em `backend/app/interfaces/web/static/register.html`, `backend/app/interfaces/web/static/verify-email.html` e `backend/app/interfaces/web/static/login.html`.
+- [ ] T022 [US1] Integrar as páginas, rotas e dependências de autenticação na aplicação sem emitir sessão no cadastro ou na confirmação em `backend/app/main.py`.
+- [ ] T023 [US1] Executar smoke manual de entrega SMTP TLS com caixa de teste, confirmar link e login sem registrar endereço/token/URL, e anotar resultado observado ou pendência em `specs/003-authentication-authorization/quickstart.md`.
 
 **Checkpoint**: Cadastro verificado e login funcionam independentemente do chat e sem revelar existência de conta.
 
@@ -62,17 +67,19 @@
 
 ### Tests for User Story 2
 
-- [ ] T023 [P] [US2] Testar isolamento de listagem, histórico e envio entre contas e rejeição de chamadas sem sessão em `backend/tests/integration/test_authenticated_conversation_ownership.py`.
-- [ ] T024 [P] [US2] Testar que IDs enviados pelo cliente não alteram a identidade derivada da sessão, que recursos alheios não são modificados e que as respostas privadas usam os contratos existentes em `backend/tests/api/test_authenticated_conversation_api.py`.
-- [ ] T025 [P] [US2] Adaptar os cenários E2E de chat e histórico para duas contas autenticadas e Fake em `backend/tests/e2e/test_authenticated_chat.py` e `backend/tests/e2e/test_conversation_history.py`.
+
+- [ ] T024 [P] [US2] Testar isolamento de listagem, histórico e envio entre contas e rejeição de chamadas sem sessão em `backend/tests/integration/test_authenticated_conversation_ownership.py`.
+- [ ] T025 [P] [US2] Testar que IDs enviados pelo cliente não alteram a identidade derivada da sessão, que recursos alheios não são modificados e que as respostas privadas usam os contratos existentes em `backend/tests/api/test_authenticated_conversation_api.py`.
+- [ ] T026 [P] [US2] Adaptar os cenários E2E de chat e histórico para duas contas autenticadas e Fake em `backend/tests/e2e/test_authenticated_chat.py` e `backend/tests/e2e/test_conversation_history.py`.
 
 ### Implementation for User Story 2
 
-- [ ] T026 Proteger listagem, criação de conversa, histórico e envio usando a conta da dependência autenticada; não introduzir alteração/exclusão; seguir `Conversation.owner_id`, `Conversation.turn_lock_key`, `Message.conversation_id`, `Message.sequence_number`, `Message.role`, `Message.content` e `Message.created_at` conforme `data-model.md` em `backend/app/interfaces/api/routes.py` e `backend/app/infrastructure/repositories.py`.
-- [ ] T027 Aplicar consulta por proprietário a cada leitura e escrita de conversa e manter respostas indistinguíveis para inexistente/alheia em `backend/app/application/conversations.py`.
-- [ ] T028 Redirecionar páginas privadas sem sessão ao login e descartar respostas de leitura tardias após logout/401 sem reabrir o chat em `backend/app/interfaces/web/static/app.js`.
-- [ ] T029 Remover `GET /api/demo-users`, aceitação de `X-Demo-User-Id`, seletor e seed demonstrativos; remover somente componentes exclusivos e preservar componentes compartilhados em `backend/app/interfaces/api/routes.py`, `backend/app/interfaces/web/static/app.js`, `backend/app/interfaces/web/static/index.html`, `backend/app/infrastructure/seed.py` e `backend/app/main.py`.
-- [ ] T030 Atualizar regressões de API para sessão real em `backend/tests/api/test_conversation_api.py`, `backend/tests/api/test_conversation_history_api.py`, `backend/tests/api/test_provider_context_isolation.py` e `backend/tests/api/test_missing_openrouter_key.py`.
+
+- [ ] T027 [US2] Proteger listagem, criação de conversa, histórico e envio usando a conta da dependência autenticada; não introduzir alteração/exclusão; seguir `Conversation.owner_id`, `Conversation.turn_lock_key`, `Message.conversation_id`, `Message.sequence_number`, `Message.role`, `Message.content` e `Message.created_at` conforme `data-model.md` em `backend/app/interfaces/api/routes.py` e `backend/app/infrastructure/repositories.py`.
+- [ ] T028 [US2] Aplicar consulta por proprietário a cada leitura e escrita de conversa e manter respostas indistinguíveis para inexistente/alheia em `backend/app/application/conversations.py`.
+- [ ] T029 [US2] Redirecionar páginas privadas sem sessão ao login e descartar respostas de leitura tardias após logout/401 sem reabrir o chat em `backend/app/interfaces/web/static/app.js`.
+- [ ] T030 [US2] Remover `GET /api/demo-users`, aceitação de `X-Demo-User-Id`, seletor e seed demonstrativos; remover somente componentes exclusivos e preservar componentes compartilhados em `backend/app/interfaces/api/routes.py`, `backend/app/interfaces/web/static/app.js`, `backend/app/interfaces/web/static/index.html`, `backend/app/infrastructure/seed.py` e `backend/app/main.py`.
+- [ ] T031 [US2] Atualizar regressões de API para sessão real em `backend/tests/api/test_conversation_api.py`, `backend/tests/api/test_conversation_history_api.py`, `backend/tests/api/test_provider_context_isolation.py` e `backend/tests/api/test_missing_openrouter_key.py`.
 
 **Checkpoint**: Operações existentes do chat exigem sessão e respeitam propriedade; o mecanismo demo não pode selecionar usuário.
 
@@ -84,16 +91,18 @@
 
 ### Tests for User Story 3
 
-- [ ] T031 [P] [US3] Testar sessão múltipla, digest do cookie, digest CSRF, atividade, expiração ociosa/absoluta e revogação somente da sessão corrente em `backend/tests/integration/test_auth_sessions.py`.
-- [ ] T032 [P] [US3] Testar atributos HttpOnly/Secure/SameSite/Path, ausência de token nos corpos/logs, CSRF, Origin, logout/replay, corrida logout/criação e respostas privadas tardias em `backend/tests/api/test_auth_session_security.py`.
-- [ ] T033 [P] [US3] Testar que a interface redireciona em 401/expiração, permanece no login após logout e descarta resposta privada atrasada em `backend/tests/e2e/test_session_expiry_logout.py`.
+
+- [ ] T032 [P] [US3] Testar sessão múltipla, digest do cookie, digest CSRF, atividade, expiração ociosa/absoluta e revogação somente da sessão corrente em `backend/tests/integration/test_auth_sessions.py`.
+- [ ] T033 [P] [US3] Testar atributos HttpOnly/Secure/SameSite/Path, ausência de token nos corpos/logs, CSRF, Origin, logout/replay, corrida logout/criação e respostas privadas tardias em `backend/tests/api/test_auth_session_security.py`.
+- [ ] T034 [P] [US3] Testar que a interface redireciona em 401/expiração, permanece no login após logout e descarta resposta privada atrasada em `backend/tests/e2e/test_session_expiry_logout.py`.
 
 ### Implementation for User Story 3
 
-- [ ] T034 Implementar criação, validação, atividade, expiração e revogação seguindo `AuthSession.id`, `AuthSession.account_id`, `AuthSession.token_digest`, `AuthSession.csrf_token_digest`, `AuthSession.created_at`, `AuthSession.last_activity_at` conforme `data-model.md` em `backend/app/infrastructure/auth_repository.py` e `backend/app/application/authentication.py`.
-- [ ] T035 Implementar cookie opaco com flags aprovadas, expiração no servidor, retorno de identidade pública/CSRF em `/api/auth/me` e logout CSRF-protegido conforme contrato em `backend/app/interfaces/api/auth_routes.py` e `backend/app/interfaces/api/schemas.py`.
-- [ ] T036 Serializar criação de conversa e logout pela linha da sessão em transações curtas; criação confirmada após logout deve ser recusada, criação confirmada antes pode permanecer; não envolver chamada ao LLM em transação de autenticação em `backend/app/application/authentication.py` e `backend/app/application/conversations.py`.
-- [ ] T037 Integrar estado de login/logout e tratamento uniforme de 401/CSRF na interface, incluindo foco e anúncios acessíveis para sessão expirada em `backend/app/interfaces/web/static/app.js`, `backend/app/interfaces/web/static/login.html` e `backend/app/interfaces/web/static/styles.css`.
+
+- [ ] T035 [US3] Implementar criação, validação, atividade, expiração e revogação seguindo `AuthSession.id`, `AuthSession.account_id`, `AuthSession.token_digest`, `AuthSession.csrf_token_digest`, `AuthSession.created_at`, `AuthSession.last_activity_at` conforme `data-model.md` em `backend/app/infrastructure/auth_repository.py` e `backend/app/application/authentication.py`.
+- [ ] T036 [US3] Implementar cookie opaco com flags aprovadas, expiração no servidor, retorno de identidade pública/CSRF em `/api/auth/me` e logout CSRF-protegido conforme contrato em `backend/app/interfaces/api/auth_routes.py` e `backend/app/interfaces/api/schemas.py`.
+- [ ] T037 [US3] Serializar criação de conversa e logout pela linha da sessão em transações curtas; criação confirmada após logout deve ser recusada, criação confirmada antes pode permanecer; não envolver chamada ao LLM em transação de autenticação em `backend/app/application/authentication.py` e `backend/app/application/conversations.py`.
+- [ ] T038 [US3] Integrar estado de login/logout e tratamento uniforme de 401/CSRF na interface, incluindo foco e anúncios acessíveis para sessão expirada em `backend/app/interfaces/web/static/app.js`, `backend/app/interfaces/web/static/login.html` e `backend/app/interfaces/web/static/styles.css`.
 
 **Checkpoint**: Sessões encerradas/expiradas não autorizam novas operações, e mutações autenticadas exigem CSRF válido.
 
@@ -105,30 +114,35 @@
 
 ### Tests for User Story 4
 
-- [ ] T038 [P] [US4] Testar upgrade em PostgreSQL `*_test`, alvo rejeitado, backup/restore documentalmente protegido, rollback integral e retry da migration em `backend/tests/integration/test_auth_migration.py`.
-- [ ] T039 [P] [US4] Testar associação de conversas a accounts, isolamento, `turn_lock_key` único preservado e exclusão das mensagens/conversas/users demo no upgrade em `backend/tests/integration/test_auth_migration_ownership.py`.
-- [ ] T040 [P] [US4] Adaptar testes de falha e concorrência de conversa para autenticação real em `backend/tests/api/test_conversation_concurrency.py`, `backend/tests/api/test_provider_failures.py` e `backend/tests/integration/test_conversation_lock.py`.
-- [ ] T041 [P] [US4] Adaptar E2E multiprocesso e falhas de provedor, preservando bloqueio por conversa, progresso de conversas distintas, resposta tardia descartada e Fake em `backend/tests/e2e/conftest.py`, `backend/tests/e2e/test_multi_process_concurrency.py` e `backend/tests/e2e/test_provider_failures.py`.
+
+- [ ] T039 [P] [US4] Testar upgrade em PostgreSQL `*_test`, rejeição de alvo fora do banco isolado, rollback integral e retry da migration em `backend/tests/integration/test_auth_migration.py`; validação de backup e restauração descartável do banco da aplicação fica na tarefa T048.
+- [ ] T040 [P] [US4] Testar associação de conversas a accounts, isolamento, `turn_lock_key` único preservado e exclusão das mensagens/conversas/users demo no upgrade em `backend/tests/integration/test_auth_migration_ownership.py`.
+- [ ] T041 [P] [US4] Adaptar testes de falha e concorrência de conversa para autenticação real, incluindo eventos de falha/duração do provedor e ausência de prompt, resposta, credencial e identificadores proibidos nos logs, em `backend/tests/api/test_conversation_concurrency.py`, `backend/tests/api/test_provider_failures.py` e `backend/tests/integration/test_conversation_lock.py`.
+- [ ] T042 [P] [US4] Adaptar E2E multiprocesso e falhas de provedor, preservando bloqueio por conversa, progresso de conversas distintas, resposta tardia descartada e Fake em `backend/tests/e2e/conftest.py`, `backend/tests/e2e/test_multi_process_concurrency.py` e `backend/tests/e2e/test_provider_failures.py`.
 
 ### Implementation for User Story 4
 
-- [ ] T042 Implementar migration Alembic transacional que cria tabelas de autenticação, remove conversas/mensagens/identidades demonstrativas, troca a FK de `Conversation.owner_id` para `Account.id` e preserva `Conversation.turn_lock_key` conforme `data-model.md` em `backend/alembic/versions/0002_real_authentication.py`.
-- [ ] T043 Remover inicialização e utilitários de seed demo sem apagar volumes ou outros dados fora das tabelas deliberadamente migradas em `backend/app/main.py`, `backend/app/infrastructure/seed.py` e `backend/app/seed_cli.py`.
-- [ ] T044 Preservar o pipeline aceito de mensagem após logout/expiração e as garantias de persistência, falhas, timeouts, adaptadores Fake/Ollama/OpenRouter e medição de latência em `backend/app/application/conversations.py`, `backend/app/infrastructure/repositories.py` e `backend/app/interfaces/api/routes.py`.
-- [ ] T045 Atualizar os testes E2E de fluxo de conversa para criar sessão autenticada sem alterar os critérios do chat em `backend/tests/e2e/test_chat_flow.py`.
-- [ ] T046 Documentar preflight de alvo, autorização explícita imediatamente antes da migration destrutiva, backup restrito, verificação de archive, restore em banco descartável e critérios pós-migration em `specs/003-authentication-authorization/quickstart.md`; não executar upgrade no banco da aplicação sem essa autorização.
+
+- [ ] T043 [US4] Implementar migration Alembic transacional que cria tabelas de autenticação, remove conversas/mensagens/identidades demonstrativas, troca a FK de `Conversation.owner_id` para `Account.id` e preserva `Conversation.turn_lock_key` conforme `data-model.md` em `backend/alembic/versions/0002_real_authentication.py`.
+- [ ] T044 [US4] Remover inicialização e utilitários de seed demo sem apagar volumes ou outros dados fora das tabelas deliberadamente migradas em `backend/app/main.py`, `backend/app/infrastructure/seed.py` e `backend/app/seed_cli.py`.
+- [ ] T045 [US4] Preservar o pipeline aceito de mensagem após logout/expiração e as garantias de persistência, falhas, timeouts, adaptadores Fake/Ollama/OpenRouter e medição de latência em `backend/app/application/conversations.py`, `backend/app/infrastructure/repositories.py` e `backend/app/interfaces/api/routes.py`.
+- [ ] T046 [US4] Atualizar os testes E2E de fluxo de conversa para criar sessão autenticada sem alterar os critérios do chat em `backend/tests/e2e/test_chat_flow.py`.
+- [ ] T047 [US4] Documentar preflight de alvo, autorização explícita imediatamente antes da migration destrutiva, backup restrito, verificação de archive, restore em banco descartável e critérios pós-migration em `specs/003-authentication-authorization/quickstart.md`; não executar upgrade no banco da aplicação sem essa autorização.
+- [ ] T048 [US4] Após preflight do host/banco/usuário, validar backup e restauração descartável; executar a migration no banco da aplicação somente após autorização explícita para esse alvo exato e conferir schema, remoção demo, ownership, `turn_lock_key` e saúde da API em `specs/003-authentication-authorization/quickstart.md`.
+- [ ] T049 [US4] Executar smoke real autenticado de Ollama com modelo disponível; verificar resposta, persistência, histórico, isolamento e logs redigidos, registrando só evidência observada ou pendência em `specs/003-authentication-authorization/quickstart.md`.
+- [ ] T050 [US4] Executar smoke real autenticado de OpenRouter somente após autorização explícita para a chamada potencialmente cobrada; verificar resposta, persistência, histórico, isolamento e ausência de credenciais em UI/respostas/logs, registrando só evidência observada ou pendência em `specs/003-authentication-authorization/quickstart.md`.
 
 **Checkpoint**: Migration validada exclusivamente em banco de teste; histórico e garantias de providers/turnos continuam aprovados por regressão. A migration real depende de backup, validação de restauração e autorização para o alvo exato.
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
 **Purpose**: Validar segurança, usabilidade, documentação e regressão completa sem inventar resultados.
+- [ ] T051 [P] Implementar eventos categorizados de autenticação e correlação aleatória sem e-mail, IP, identificadores, senhas, tokens, credenciais ou conteúdo em `backend/app/application/authentication.py`, `backend/app/interfaces/api/auth_routes.py`, `backend/app/infrastructure/llm/fake.py`, `backend/app/infrastructure/llm/ollama.py` e `backend/app/infrastructure/llm/openrouter.py`.
+- [ ] T052 [P] Validar labels, teclado, foco, associação de erros e anúncios de status em `backend/tests/e2e/test_auth_accessibility.py`.
+- [ ] T053 Executar avaliação guiada de cadastro (inclui confirmação fake e definição de senha), login e logout; registrar tempos, assistência, conclusão e resultado observado por sessão sem extrapolar a população em `specs/003-authentication-authorization/quickstart.md`.
+- [ ] T054 Executar os comandos determinísticos do quickstart exclusivamente contra `TEST_DATABASE_URL` com nome `*_test`; registrar comandos, códigos de saída, contagens e evidências reais sem credenciais em `specs/003-authentication-authorization/quickstart.md`.
+- [ ] T055 Conferir correspondência de respostas, schemas, cookie, CSRF, Origin e códigos 401/403/422/429 entre a implementação e `specs/003-authentication-authorization/contracts/authentication-openapi.yaml` em `backend/tests/api/test_auth_api.py`.
 
-- [ ] T047 [P] Implementar eventos categorizados de autenticação e correlação aleatória sem e-mail, IP, identificadores, senhas, tokens, credenciais ou conteúdo em `backend/app/application/authentication.py`, `backend/app/interfaces/api/auth_routes.py`, `backend/app/infrastructure/llm/fake.py`, `backend/app/infrastructure/llm/ollama.py` e `backend/app/infrastructure/llm/openrouter.py`.
-- [ ] T048 [P] Validar labels, teclado, foco, associação de erros e anúncios de status em `backend/tests/e2e/test_auth_accessibility.py`.
-- [ ] T049 Executar avaliação guiada de cadastro (inclui confirmação fake e definição de senha), login e logout; registrar tempos, assistência, conclusão e resultado observado por sessão sem extrapolar a população em `specs/003-authentication-authorization/quickstart.md`.
-- [ ] T050 Executar os comandos determinísticos do quickstart exclusivamente contra `TEST_DATABASE_URL` com nome `*_test`; registrar comandos, códigos de saída, contagens e evidências reais sem credenciais em `specs/003-authentication-authorization/quickstart.md`.
-- [ ] T051 Conferir correspondência de respostas, schemas, cookie, CSRF, Origin e códigos 401/403/422/429 entre a implementação e `specs/003-authentication-authorization/contracts/authentication-openapi.yaml` em `backend/tests/api/test_auth_api.py`.
 
 ## Dependencies & Execution Order
 
@@ -136,7 +150,7 @@
 
 - **Setup (Phase 1)**: T001–T004; não depende de histórias. T004 deve estar concluída antes de qualquer teste de banco ou migration.
 - **Foundational (Phase 2)**: T005–T010 dependem do setup; bloqueiam todas as histórias.
-- **User Stories**: as quatro têm prioridade P1. US1 é o primeiro incremento implementável; US2 e US3 precisam dos contratos/contas/sessão estabelecidos em US1. US4 precisa do modelo de conta de US1 e da sessão para regressões. Executar na ordem US1 → US2/US3 → US4, mesmo que tarefas de teste em arquivos distintos possam ser preparadas em paralelo.
+- **User Stories**: as quatro têm prioridade P1. US1 é o primeiro incremento implementável; US2 e US3 precisam dos contratos/contas/sessão estabelecidos em US1. US4 precisa do modelo de conta de US1 e da sessão para regressões. Executar na ordem US1 → US2/US3 → US4, mesmo que tarefas de teste em arquivos distintos possam ser preparadas em paralelo. T048 só pode alcançar o banco da aplicação após backup validado, restore descartável e autorização explícita para o alvo exato; T050 requer autorização de custo própria.
 - **Polish**: depende de todas as quatro histórias; avaliações guiadas e resultados de execução só podem ser registrados após observação real.
 
 ### User Story Dependencies
@@ -150,18 +164,19 @@
 
 - Setup: T002 e T003 podem ocorrer em paralelo; T004 depende da configuração do ambiente de teste.
 - Foundation: T007, T008 e T010 podem ocorrer em paralelo depois de T005/T006, respeitando os arquivos separados.
-- US1: T011–T013 são testes em arquivos separados; T015 e T016 são adaptadores separados após as portas/modelos.
-- US2: T023–T025 são testes separados; T026/T027 exigem coordenação porque compartilham o fluxo de conversa/repositório.
-- US3: T031–T033 são testes separados; implementação de cookie/sessão e interface pode avançar após os contratos e testes.
-- US4: T038–T041 são suítes em arquivos separados; alteração da mesma migration/repositório deve ser serializada.
-- Polish: T047 e T048 têm arquivos parcialmente distintos, mas o teste só pode aprovar após as histórias correspondentes.
+- US1: T011–T014 são testes em arquivos separados; T016 e T017 são adaptadores separados após as portas/modelos. T023 é smoke manual SMTP, sem dependência da suite determinística.
+- US2: T024–T026 são testes separados; T027/T028 exigem coordenação porque compartilham o fluxo de conversa/repositório.
+- US3: T032–T034 são testes separados; implementação de cookie/sessão e interface pode avançar após os contratos e testes.
+- US4: T039–T042 são suítes em arquivos separados; alteração da mesma migration/repositório deve ser serializada. T048 é operação destrutiva com gate; T049/T050 são smokes reais separados.
+- Polish: T051 e T052 têm arquivos parcialmente distintos, mas o teste só pode aprovar após as histórias correspondentes.
 
 ## Parallel Example: User Story 1
 
 ```text
 T011 unit tests: email/password/hash rules
-T012 PostgreSQL integration tests: pending registration and single-use link
-T013 API contract/security tests: generic responses, Origin and rate limit
+T012 PostgreSQL integration tests: pending registration, rate windows, IPv4/IPv6 grouping and HMAC
+T013 API contract/security tests: generic responses, proxy trust and auth event categories
+T014 browser E2E: captured email link, post-proof password and login
 ```
 
 ## Implementation Strategy
@@ -177,13 +192,14 @@ T013 API contract/security tests: generic responses, Origin and rate limit
 1. US1 entrega conta verificada e login.
 2. US2 protege operações atuais do chat e remove identidade demonstrativa da interface/API.
 3. US3 completa revogação, expiração, CSRF e comportamento de logout/401.
-4. US4 migra dados exclusivamente no banco isolado de testes e valida as regressões existentes.
-5. Só executar reset no banco da aplicação depois de backup restaurado em alvo descartável e autorização explícita para o alvo exato.
+4. US4 valida migration exclusivamente no banco isolado de testes e regressões determinísticas.
+5. T048 executa o reset no banco da aplicação somente após backup validado, restore em alvo descartável e autorização explícita para o alvo exato; os smokes de Ollama/OpenRouter ficam separados.
 
 ### Implementation Notes
 
-- Cada campo persistido deve seguir `data-model.md`; T006/T014/T018/T026/T034/T042 citam explicitamente os campos canônicos pertinentes.
+- Cada campo persistido deve seguir `data-model.md`; T006/T015/T019/T027/T035/T043 citam explicitamente os campos canônicos pertinentes.
 - Reutilizar os provedores e o serviço de conversação existentes; não mover autenticação para domínio de LLM.
 - A suíte determinística não depende de SMTP real, credenciais de provider, internet, Ollama ou OpenRouter.
+- T023, T048, T049 e T050 são validações operacionais separadas; OpenRouter exige autorização antes de chamada com possível custo, e T048 exige autorização destrutiva do banco-alvo.
 - Não registrar resultados de testes, migration, restauração ou avaliação guiada antes de executá-los.
 - Não executar migration destrutiva no banco da aplicação sem confirmação específica e atual do alvo.

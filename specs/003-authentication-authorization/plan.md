@@ -57,7 +57,7 @@ As decisões e alternativas estão registradas em [research.md](./research.md): 
 4. **Conta e login**: somente criar `Account` após confirmação válida e senha escolhida no formulário pós-link. Normalizar e-mail segundo regra atual e impor unicidade no banco. Login para conta inexistente, não verificada ou senha errada usa status/corpo genérico; executar verificação Argon2id fictícia nos casos sem hash para reduzir diferença temporal.
 5. **Sessão web**: após login verificado, emitir token opaco aleatório de alta entropia em cookie `HttpOnly`, `Secure` em HTTPS, `SameSite=Lax`, `Path=/`, sem `Domain`; persistir só digest. Múltiplas sessões independentes são permitidas; logout revoga só a corrente. Idle 30m e absoluto 12h são avaliados no servidor.
 6. **CSRF e origem**: token sincronizador vinculado à sessão em mutações autenticadas; validar origem nas operações públicas que alteram estado (cadastro, login, confirmação e reenvio). `SameSite=Lax` é defesa adicional.
-7. **Rate limiting**: PostgreSQL é a fonte compartilhada entre processos. Chaves HMAC por operação+e-mail normalizado e operação+IP confiável, sem guardar chave em claro; atualização por UPSERT atômico com janela e expiração. Política MVP proposta: login, 5 falhas/e-mail/15 min e cooldown 15 min; agregado de 30 tentativas/IP/15 min. Cadastro/reenvio: uma mensagem/e-mail/5 min, no máximo 5/h, agregado 20/IP/h. Sem bloqueio permanente; resposta pública genérica e `429` quando limite está ativo. Valores são política inicial ajustável, não padrão universal.
+7. **Rate limiting e origem de rede**: PostgreSQL é a fonte compartilhada entre processos. Sem proxy confiável configurado, usar somente o peer do socket e ignorar `Forwarded`/`X-Forwarded-For`. Com proxy configurado, confiar nesses cabeçalhos somente quando o peer imediato pertencer a `TRUSTED_PROXY_CIDRS`; caminhar a cadeia da direita para a esquerda até o primeiro endereço não confiável. Cadeia ausente/malformada não pode fornecer identidade de origem; usar o peer como fallback e registrar somente categoria. Canonicalizar IPv4 como rede `/32` e IPv6 como rede `/64`; normalizar IPv4-mapped IPv6 para IPv4 antes do agrupamento. Gerar HMAC-SHA-256 distinto por operação e escopo (`email` ou `source_network`) sobre valor canonicalizado e prefixo de domínio/versionamento `whatsapp-ai-platform:auth-rate-limit:v1:<operation>:<scope>:<canonical-value>`. `AUTH_RATE_LIMIT_HMAC_KEY` é segredo dedicado, obrigatório em produção, com ao menos 32 bytes aleatórios de CSPRNG, sem default, injetado por secret store/ambiente protegido e nunca registrado; não reutilizar para sessão, CSRF ou outros fins. Todas as instâncias/workers precisam usar a mesma versão da chave. Persistir apenas digest. Rotacionar a chave deixa de reconhecer os buckets anteriores e reinicia limites ativos; coordenar a rotação entre workers, evitando versões simultâneas, como mudança operacional consciente, sem fallback para chave padrão. UPSERT atômico com janela e expiração. Política MVP proposta: login, 5 falhas/e-mail/15 min e cooldown 15 min; agregado de 30 tentativas/rede canonicalizada/15 min. Cadastro/reenvio: uma mensagem/e-mail/5 min, no máximo 5/h, agregado 20 requests/rede/h. Sem bloqueio permanente; resposta pública genérica e `429` quando limite está ativo. Valores são política inicial ajustável, não padrão universal.
 8. **Autorização e concorrência com logout**: dependência HTTP resolve conta validada. Criação e logout serializam pela linha da sessão em transações curtas: logout confirmado primeiro implica recusa da criação; criação commitada primeiro persiste. Leituras tardias são descartadas pela UI. Mensagem já aceita conclui no pipeline próprio após logout, sem transação de auth aberta durante o LLM.
 9. **Interface e logs**: ao receber 401, redirecionar ao login; respostas privadas tardias nunca reabrem o chat. Formulários e avisos cumprem FR-024. Eventos categorizados usam request ID aleatório e excluem e-mail, IP, IDs de conta/sessão, senha, token de verificação, CSRF, credenciais de provider e conteúdo.
 10. **Remoção demonstrativa/reset**: migration remove conversas/mensagens demonstrativas antes de identidades demo, troca FK de owner para accounts e preserva turn_lock_key; remove endpoint/header/seletor/seed e componentes exclusivos, mantendo compartilhados.
@@ -93,11 +93,12 @@ Detalhes de schema e contratos estão em [data-model.md](./data-model.md) e [con
 - **Integration/PostgreSQL**: cadastro concorrente, consumo único/expiração/reenvio com invalidação, limites multi-process, criação/revogação de sessão, corrida logout/create, migration atomicidade/falha/retry, reset/ownership/turn_lock_key.
 - **API**: registro/reenvio indistinguíveis para e-mail conhecido/desconhecido; verify-link + senha pós-link; token expirado/replay; 429; login não verificado genérico; cookie/CSRF/401/404; nenhuma PII/token/IP nos logs.
 - **E2E/browser**: mailer fake capturado pela fixture; requisitar link, extraí-lo apenas na fixture, abrir, definir senha, login, chat Fake, logout, corridas e avisos acessíveis. Não criar endpoint público de caixa de entrada.
+- **Live email**: smoke separado com caixa de teste e segredo configurado no ambiente; comprovar entrega, confirmação e definição de senha sem registrar endereço, token ou URL. Se indisponível, deixar essa validação pendente.
 - **A11y**: Playwright valida teclado, foco, labels e associação de erro/status; executar também inspeção manual com leitor de tela e registrar evidência separada.
 - **Regression**: adaptar os testes existentes das features 001/002 para criar sessão em vez de enviar identidade demonstrativa. Arquivos afetados: `backend/tests/api/test_conversation_api.py`, `backend/tests/api/test_conversation_concurrency.py`, `backend/tests/api/test_conversation_history_api.py`, `backend/tests/api/test_missing_openrouter_key.py`, `backend/tests/api/test_provider_context_isolation.py`, `backend/tests/api/test_provider_failures.py`, `backend/tests/integration/test_conversation_lock.py`, `backend/tests/e2e/conftest.py` e `backend/tests/e2e/test_multi_process_concurrency.py`. Manter regressões de histórico, `409` na mesma conversa, progresso em conversas distintas, perda de sessão PostgreSQL, falhas/timeouts dos provedores e logs de latência.
 - **Guided usability**: usar provider Fake, mailer test sink local e perfil limpo. Cadastro inclui abrir link capturado e definir senha; medir o fluxo completo. Avaliar login/logout conforme SC-009; registrar somente resultados reais.
 - **Reprodutibilidade**: banco exclusivo `*_test`; Fake e transportes HTTP in-process. Nenhum teste de suite padrão precisa de rede externa, modelo, credencial real ou custo.
-- **Live providers**: não enviar tráfego pago no fluxo automatizado da feature 003. A validação de auth em E2E usa Fake; os contratos existentes de Ollama/OpenRouter permanecem cobertos por transportes determinísticos.
+- **Live providers**: não enviar tráfego real no fluxo automatizado da feature 003. Além dos transportes determinísticos, executar smoke tests separados pela sessão autenticada para Ollama e OpenRouter, validando resposta, persistência, histórico, isolamento e redação de segredos. O smoke OpenRouter exige autorização explícita antes da chamada potencialmente cobrada. A evidência da feature 002 não substitui a validação pós-autenticação; indisponibilidade deixa somente o smoke correspondente pendente.
 
 ### Alternatives Considered
 
@@ -132,6 +133,7 @@ specs/003-authentication-authorization/
 
 ```text
 backend/app/
+├── config.py               # trusted proxy CIDRs and protected auth settings
 ├── application/
 │   ├── authentication.py     # registration, login, logout, session use cases
 │   ├── ports.py              # auth persistence ports plus existing chat ports
@@ -141,6 +143,7 @@ backend/app/
 ├── infrastructure/
 │   ├── models.py             # Account, AuthSession, Conversation FK
 │   ├── auth_repository.py    # pending registration, account and session persistence
+│   ├── auth_tokens.py        # token digests and opaque cookie helpers
 │   ├── email_sender.py       # SMTP adapter and test fake
 │   ├── rate_limiter.py       # PostgreSQL multi-process counters
 │   ├── password_hashing.py   # pwdlib boundary
@@ -149,10 +152,13 @@ backend/app/
 ├── interfaces/
 │   ├── api/
 │   │   ├── auth_routes.py    # public auth and current-session operations
+│   │   ├── dependencies.py   # server-validated account and Origin dependencies
+│   │   ├── schemas.py        # auth request/response models
 │   │   └── routes.py         # protected chat routes using authenticated account
 │   └── web/static/
 │       ├── login.html
 │       ├── register.html
+│       ├── verify-email.html # consume URL fragment and collect post-proof password
 │       ├── app.js            # remove demo identity header and selector
 │       └── styles.css
 └── main.py                   # auth dependencies, route/page wiring; no demo seed
@@ -161,8 +167,15 @@ backend/alembic/versions/
 backend/tests/
 ├── unit/test_authentication.py
 ├── integration/test_auth_sessions.py
+├── integration/test_auth_registration.py
+├── integration/test_authenticated_conversation_ownership.py
 ├── api/test_auth_api.py
-├── e2e/test_auth_flow.py
+├── api/test_auth_session_security.py
+├── api/test_authenticated_conversation_api.py
+├── e2e/test_auth_registration_login.py
+├── e2e/test_session_expiry_logout.py
+├── e2e/test_auth_accessibility.py
+├── e2e/test_conversation_history.py
 └── e2e/test_authenticated_chat.py
 ```
 

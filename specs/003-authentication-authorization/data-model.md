@@ -53,13 +53,17 @@ Mantém contadores temporários para rate limiting entre processos da aplicaçã
 | `id` | Identificador | UUID, primary key |
 | `operation` | cadastro, login ou reenvio | Enumeração fechada; separado por operação |
 | `scope` | email ou source_network | Define chave do limite |
-| `key_digest` | HMAC do e-mail normalizado ou IP confiável | Obrigatório; não contém chave em claro; não registrado em logs |
+| `key_digest` | HMAC-SHA-256 do e-mail normalizado ou rede de origem canonicalizada | Obrigatório; não contém e-mail/IP em claro; não registrado em logs |
 | `window_started_at` | Início da janela | UTC |
 | `attempt_count` | Total de tentativas | Inteiro não negativo, atualizado atomicamente |
 | `blocked_until` | Fim de bloqueio temporário | UTC nullable; nunca bloqueio permanente |
 | `expires_at` | Limpeza lógica/física | UTC; após o limite do maior período configurado |
 
-Unique index em `(operation, scope, key_digest)`. Mutação atômica via PostgreSQL UPSERT; a chave HMAC é calculada com segredo de aplicação dedicado. Endereços IP/e-mails em claro não são armazenados nesta tabela.
+Unique index em `(operation, scope, key_digest)`. Mutação atômica via PostgreSQL UPSERT. Para `source_network`, IPv4 é representado por `/32` e IPv6 agrupado por `/64`; IPv4-mapped IPv6 é convertido para IPv4 antes do agrupamento. Sem proxy explicitamente confiável, usar o peer do socket e ignorar forwarded headers. Com proxy, só aceitar `Forwarded`/`X-Forwarded-For` se o peer imediato corresponder a `TRUSTED_PROXY_CIDRS`, percorrendo a cadeia da direita para a esquerda até a primeira origem não confiável. Peer confiável sem cabeçalho válido resulta no próprio peer como chave, nunca num endereço arbitrário informado pelo cliente. Endereços IP/e-mails em claro não são armazenados nesta tabela.
+
+`AUTH_RATE_LIMIT_HMAC_KEY` é um segredo dedicado de pelo menos 32 bytes aleatórios de CSPRNG, obrigatório em produção, sem default e fornecido por secret store/ambiente protegido. O HMAC inclui prefixo de domínio, versão, operação, escopo e valor canonicalizado; não reutilizar a chave para sessão ou CSRF. Todos os workers devem usar a mesma versão. Rotação muda os digests e reinicia buckets ativos; coordenar a mudança em todos os workers para não dividir contadores entre versões, tratando-a como operação que altera temporariamente a janela de bloqueio, sem fallback a uma chave padrão.
+
+IPv6 `/64` pode agrupar clientes legítimos do mesmo prefixo delegado; NAT IPv4 também pode agrupar várias pessoas. O limite separado por e-mail reduz, mas não elimina, esses falsos positivos. O tamanho dos prefixos é decisão do MVP e deve ser reavaliado com métricas sem armazenar endereços em claro.
 
 ### Conversation
 

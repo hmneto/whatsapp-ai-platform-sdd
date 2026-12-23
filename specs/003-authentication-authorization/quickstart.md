@@ -8,6 +8,14 @@
 - SMTP real é necessário somente para uma validação manual de entrega, usando credenciais fornecidas por ambiente/secret store; nunca registrá-las aqui.
 - O reset Alembic apaga usuários, conversas e mensagens demo do banco-alvo e não pode ser revertido por downgrade.
 
+## Rate-limit source and HMAC secret
+
+- Configure `TRUSTED_PROXY_CIDRS` apenas com os CIDRs reais dos proxies que se conectam diretamente à API. Sem proxy nessa lista, a aplicação usa o peer do socket e ignora `Forwarded`/`X-Forwarded-For`. Nunca use `0.0.0.0/0` ou `::/0` como proxy confiável.
+- Quando o peer direto for confiável, a API percorre a cadeia encaminhada da direita para a esquerda até o primeiro IP fora dos CIDRs confiáveis. Cabeçalhos ausentes/malformados não fornecem uma origem arbitrária; usar o peer como fallback. Testar cabeçalhos spoofados vindos de peer não confiável.
+- Para o bucket de rede, canonicalize IPv4 em `/32` e IPv6 em `/64`; converta IPv4-mapped IPv6 para IPv4 antes de agrupar. Isso reduz contorno por rotação de endereços dentro de um prefixo, mas pode compartilhar limite entre usuários de NAT ou de um `/64` delegado.
+- Gere a chave com CSPRNG: `openssl rand -hex 32`. Configure o resultado em `AUTH_RATE_LIMIT_HMAC_KEY` por secret store ou `.env` local ignorado com modo `0600`. Não inclua o valor em comandos, logs, capturas, arquivos versionados ou `docker compose config`. O acesso ao daemon Docker também permite inspecionar ambiente de containers; prefira secret store no serviço real. A aplicação deve falhar ao iniciar em produção se a chave estiver ausente; sem default nem reutilização de segredo de sessão/CSRF.
+- Os digests usam HMAC-SHA-256 com domínio, versão, operação e escopo. Todas as instâncias da API devem usar a mesma versão da chave. Rotacionar a chave torna buckets antigos não correspondentes e reinicia limites ativos; programe a rotação coordenada entre workers como mudança operacional, nunca como rotina de desbloqueio.
+
 ## Migration validation: test database only
 
 From repository root:
@@ -42,6 +50,18 @@ This section is a release procedure, not an instruction to run now. Never point 
 
 Downgrade can recreate an empty legacy schema, not recover removed conversations/messages. Backups are the only recovery source for that content and must not be committed.
 
+## Manual SMTP delivery smoke test
+
+Separado da suite determinística. Configure SMTP TLS e remetente por secret store/ambiente protegido, com uma caixa de teste controlada. Solicite cadastro, confirme recebimento, abra o link, defina senha e faça login. Verifique que endereço, senha, token e URL completa não aparecem em logs, resposta da API ou evidência salva. Registre data, modo de entrega e resultado observado somente; se SMTP não estiver disponível, marcar pendente. Não criar endpoint de caixa de entrada na aplicação.
+
+## Authenticated real-provider smoke tests
+
+São validações manuais separadas da suite padrão. Use duas contas de teste e sessão autenticada; para cada provedor, enviar mensagem simples e confirmar resposta real não vazia, persistência em ordem, sobrevivência a reload/histórico e negação de leitura pela segunda conta. Verifique ausência de credencial e conteúdo sensível em respostas e logs. Registre data, provedor/modelo não secreto, checks e observação real, sem prompt, resposta gerada ou segredo.
+
+- **Ollama**: executar somente se serviço/modelo configurado estiver disponível. Caso contrário, deixar este smoke pendente.
+- **OpenRouter**: credencial somente no servidor por secret store/ambiente protegido. Obter autorização explícita antes da chamada potencialmente cobrada. Sem autorização, credencial ou rede, manter este smoke pendente; a suite determinística continua executável.
+- Evidências dos smoke tests da feature 002 antecedem a autenticação e não comprovam estes fluxos autenticados.
+
 ## Deterministic test suite
 
 From `backend/`:
@@ -70,9 +90,10 @@ Coverage includes password/session rules, email pending→verified lifecycle, ge
 
 These are initial plan values, not observed results or an external standard:
 
-- Login: at most 5 failed attempts for one normalized email in 15 minutes, followed by a 15-minute cooldown; aggregate network cap 30 attempts per IP in 15 minutes.
-- Registration/resend: at most one message per email every 5 minutes and 5 per hour; aggregate cap 20 requests per IP per hour.
-- All operation counters share PostgreSQL across app processes, expire automatically, and never permanently lock an account. Tests use a controllable clock and verify cooldown expiry and parallel increments.
+- Login: at most 5 failed attempts for one normalized email in 15 minutes, followed by a 15-minute cooldown; aggregate network cap 30 attempts per canonicalized network in 15 minutes.
+- Network grouping: IPv4 `/32`, IPv6 `/64`, IPv4-mapped IPv6 normalized as IPv4. Forwarded headers are accepted only from an immediate peer in configured `TRUSTED_PROXY_CIDRS`.
+- Registration/resend: at most one message per email every 5 minutes and 5 per hour; aggregate cap 20 requests per canonicalized network per hour.
+- All operation counters share PostgreSQL across app processes, expire automatically, and never permanently lock an account. Tests use a controllable clock and verify cooldown expiry, parallel increments, IPv4/IPv6 canonicalization, spoofed forwarded-header rejection and HMAC secret redaction.
 
 ## Guided usability evaluation
 
