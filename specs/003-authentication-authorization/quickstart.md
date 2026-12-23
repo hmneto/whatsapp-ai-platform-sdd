@@ -11,7 +11,7 @@
 ## Rate-limit source and HMAC secret
 
 - Configure `TRUSTED_PROXY_CIDRS` apenas com os CIDRs reais dos proxies que se conectam diretamente à API. Sem proxy nessa lista, a aplicação usa o peer do socket e ignora `Forwarded`/`X-Forwarded-For`. Nunca use `0.0.0.0/0` ou `::/0` como proxy confiável.
-- Quando o peer direto for confiável, a API percorre a cadeia encaminhada da direita para a esquerda até o primeiro IP fora dos CIDRs confiáveis. Cabeçalhos ausentes/malformados não fornecem uma origem arbitrária; usar o peer como fallback. Testar cabeçalhos spoofados vindos de peer não confiável.
+- A aplicação usa somente `X-Forwarded-For`; ignora `Forwarded`, inclusive se os valores conflitarem. O proxy confiável deve remover o header recebido do cliente e construir sua cadeia a partir dos peers observados. Quando o peer direto é confiável, percorrer `X-Forwarded-For` da direita para a esquerda até o primeiro IP fora dos CIDRs confiáveis. Cabeçalho ausente, duplicado ou malformado usa o peer como fallback. Testar cabeçalhos spoofados de peer não confiável, cadeia confiável e presença simultânea de ambos os cabeçalhos.
 - Para o bucket de rede, canonicalize IPv4 em `/32` e IPv6 em `/64`; converta IPv4-mapped IPv6 para IPv4 antes de agrupar. Isso reduz contorno por rotação de endereços dentro de um prefixo, mas pode compartilhar limite entre usuários de NAT ou de um `/64` delegado.
 - Gere a chave com CSPRNG: `openssl rand -hex 32`. Configure o resultado em `AUTH_RATE_LIMIT_HMAC_KEY` por secret store ou `.env` local ignorado com modo `0600`. Não inclua o valor em comandos, logs, capturas, arquivos versionados ou `docker compose config`. O acesso ao daemon Docker também permite inspecionar ambiente de containers; prefira secret store no serviço real. A aplicação deve falhar ao iniciar em produção se a chave estiver ausente; sem default nem reutilização de segredo de sessão/CSRF.
 - Os digests usam HMAC-SHA-256 com domínio, versão, operação e escopo. Todas as instâncias da API devem usar a mesma versão da chave. Rotacionar a chave torna buckets antigos não correspondentes e reinicia limites ativos; programe a rotação coordenada entre workers como mudança operacional, nunca como rotina de desbloqueio.
@@ -73,7 +73,7 @@ export LLM_PROVIDER=fake
 python -m pytest -q -p no:cacheprovider
 ```
 
-Coverage includes password/session rules, email pending→verified lifecycle, generic registration/resend responses, single-use/expiry/replay of links, account/IP throttling, PostgreSQL multiprocess counters, CSRF, logout/create race, ownership, migration atomic rollback/retry, accessibility, provider regressions and private-log redaction. The test mailer exposes captured link only via test fixture; there is no production/debug mailbox endpoint.
+Coverage includes password/session rules, email pending→verified lifecycle, generic registration/resend responses, single-use/expiry/replay of links, account/network throttling, PostgreSQL multiprocess counters, proxy-header trust, CSRF, logout/create race, three separate accepted-turn cases (logout, idle expiry, absolute expiry) synchronized by provider events and simulated time without arbitrary sleeps, ownership, migration atomic rollback/retry, accessibility, provider regressions and private-log redaction. The test mailer exposes captured link only via test fixture; there is no production/debug mailbox endpoint.
 
 ## Browser acceptance walkthrough
 

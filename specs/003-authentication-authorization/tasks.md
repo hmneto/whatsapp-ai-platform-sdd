@@ -41,8 +41,8 @@
 
 - [ ] T011 [P] [US1] Testar normalização do e-mail, política de senha, hash Argon2id e verificação fictícia para conta inexistente em `backend/tests/unit/test_authentication.py`.
 - [ ] T012 [P] [US1] Testar cadastro pendente sem senha, digest/expiração de token, consumo único, replay, criação concorrente, UPSERT multiprocesso, redes IPv4 `/32`, IPv6 `/64`, IPv4-mapped IPv6, HMAC separado por operação/escopo, rejeição de chave ausente em produção e ausência de endereço/chave em claro em `backend/tests/integration/test_auth_registration.py`.
-- [ ] T013 [P] [US1] Testar contratos de registro, reenvio, verificação e login, respostas genéricas inclusive falha do mailer fake, Origin, rate limit, rejeição de forwarded headers spoofados de peer não confiável, cookie, presença das categorias de eventos de autenticação e ausência de segredos nos logs conforme `contracts/authentication-openapi.yaml` em `backend/tests/api/test_auth_api.py`.
-- [ ] T014 [P] [US1] Testar o fluxo navegador cadastro → link capturado pela fixture → senha → login, sem rede externa, em `backend/tests/e2e/test_auth_registration_login.py`.
+- [ ] T013 [P] [US1] Testar contratos de registro, reenvio, verificação e login, respostas genéricas inclusive falha do mailer fake, Origin, rate limit, rejeição de forwarded headers spoofados de peer não confiável, `Forwarded` conflitante ignorado, cadeia confiável válida, cookie, presença das categorias de eventos de autenticação e ausência de segredos nos logs conforme `contracts/authentication-openapi.yaml` em `backend/tests/api/test_auth_api.py`.
+- [ ] T014 [P] [US1] Testar o fluxo navegador cadastro → link capturado pela fixture → senha → login; verificar que `GET /api/auth/me` identifica a conta criada e que nenhum token de sessão aparece no corpo JSON, sem rede externa, em `backend/tests/e2e/test_auth_registration_login.py`.
 
 ### Implementation for User Story 1
 
@@ -115,33 +115,37 @@
 ### Tests for User Story 4
 
 
-- [ ] T039 [P] [US4] Testar upgrade em PostgreSQL `*_test`, rejeição de alvo fora do banco isolado, rollback integral e retry da migration em `backend/tests/integration/test_auth_migration.py`; validação de backup e restauração descartável do banco da aplicação fica na tarefa T048.
+- [ ] T039 [P] [US4] Testar upgrade em PostgreSQL `*_test`, rejeição de alvo fora do banco isolado, rollback integral e retry da migration em `backend/tests/integration/test_auth_migration.py`; validação de backup e restauração descartável do banco da aplicação fica na tarefa T051.
 - [ ] T040 [P] [US4] Testar associação de conversas a accounts, isolamento, `turn_lock_key` único preservado e exclusão das mensagens/conversas/users demo no upgrade em `backend/tests/integration/test_auth_migration_ownership.py`.
 - [ ] T041 [P] [US4] Adaptar testes de falha e concorrência de conversa para autenticação real, incluindo eventos de falha/duração do provedor e ausência de prompt, resposta, credencial e identificadores proibidos nos logs, em `backend/tests/api/test_conversation_concurrency.py`, `backend/tests/api/test_provider_failures.py` e `backend/tests/integration/test_conversation_lock.py`.
 - [ ] T042 [P] [US4] Adaptar E2E multiprocesso e falhas de provedor, preservando bloqueio por conversa, progresso de conversas distintas, resposta tardia descartada e Fake em `backend/tests/e2e/conftest.py`, `backend/tests/e2e/test_multi_process_concurrency.py` e `backend/tests/e2e/test_provider_failures.py`.
+- [ ] T043 [US4] Testar turno aceito interrompido por logout durante geração: esperar sinal explícito de que o fake provider iniciou, executar logout, liberar o provider e verificar persistência em ordem e acesso após novo login; usar evento/barreira e espera limitada, sem sleep arbitrário, em `backend/tests/e2e/test_authenticated_chat.py`.
+- [ ] T044 [US4] Testar turno aceito quando a sessão expira por inatividade durante geração: sincronizar pelo sinal explícito do fake provider, avançar relógio simulado além de 30 minutos, confirmar que nova operação privada recebe 401, liberar o provider e verificar persistência/acesso após novo login; usar espera limitada, sem sleep arbitrário, em `backend/tests/e2e/test_authenticated_chat.py`.
+- [ ] T045 [US4] Testar turno aceito quando a sessão alcança 12 horas absolutas durante geração: sincronizar pelo sinal explícito do fake provider, avançar relógio simulado para `created_at + 11h59m`, fazer uma operação autenticada para manter atividade recente, avançar até `created_at + 12h`, confirmar 401 em nova operação privada, liberar o provider e verificar persistência/acesso após novo login; usar espera limitada, sem sleep arbitrário, em `backend/tests/e2e/test_authenticated_chat.py`.
 
 ### Implementation for User Story 4
 
 
-- [ ] T043 [US4] Implementar migration Alembic transacional que cria tabelas de autenticação, remove conversas/mensagens/identidades demonstrativas, troca a FK de `Conversation.owner_id` para `Account.id` e preserva `Conversation.turn_lock_key` conforme `data-model.md` em `backend/alembic/versions/0002_real_authentication.py`.
-- [ ] T044 [US4] Remover inicialização e utilitários de seed demo sem apagar volumes ou outros dados fora das tabelas deliberadamente migradas em `backend/app/main.py`, `backend/app/infrastructure/seed.py` e `backend/app/seed_cli.py`.
-- [ ] T045 [US4] Preservar o pipeline aceito de mensagem após logout/expiração e as garantias de persistência, falhas, timeouts, adaptadores Fake/Ollama/OpenRouter e medição de latência em `backend/app/application/conversations.py`, `backend/app/infrastructure/repositories.py` e `backend/app/interfaces/api/routes.py`.
-- [ ] T046 [US4] Atualizar os testes E2E de fluxo de conversa para criar sessão autenticada sem alterar os critérios do chat em `backend/tests/e2e/test_chat_flow.py`.
-- [ ] T047 [US4] Documentar preflight de alvo, autorização explícita imediatamente antes da migration destrutiva, backup restrito, verificação de archive, restore em banco descartável e critérios pós-migration em `specs/003-authentication-authorization/quickstart.md`; não executar upgrade no banco da aplicação sem essa autorização.
-- [ ] T048 [US4] Após preflight do host/banco/usuário, validar backup e restauração descartável; executar a migration no banco da aplicação somente após autorização explícita para esse alvo exato e conferir schema, remoção demo, ownership, `turn_lock_key` e saúde da API em `specs/003-authentication-authorization/quickstart.md`.
-- [ ] T049 [US4] Executar smoke real autenticado de Ollama com modelo disponível; verificar resposta, persistência, histórico, isolamento e logs redigidos, registrando só evidência observada ou pendência em `specs/003-authentication-authorization/quickstart.md`.
-- [ ] T050 [US4] Executar smoke real autenticado de OpenRouter somente após autorização explícita para a chamada potencialmente cobrada; verificar resposta, persistência, histórico, isolamento e ausência de credenciais em UI/respostas/logs, registrando só evidência observada ou pendência em `specs/003-authentication-authorization/quickstart.md`.
+- [ ] T046 [US4] Implementar migration Alembic transacional que cria tabelas de autenticação, remove conversas/mensagens/identidades demonstrativas, troca a FK de `Conversation.owner_id` para `Account.id` e preserva `Conversation.turn_lock_key` conforme `data-model.md` em `backend/alembic/versions/0002_real_authentication.py`.
+- [ ] T047 [US4] Remover inicialização e utilitários de seed demo sem apagar volumes ou outros dados fora das tabelas deliberadamente migradas em `backend/app/main.py`, `backend/app/infrastructure/seed.py` e `backend/app/seed_cli.py`.
+- [ ] T048 [US4] Preservar o pipeline aceito de mensagem após logout/expiração e as garantias de persistência, falhas, timeouts, adaptadores Fake/Ollama/OpenRouter e medição de latência em `backend/app/application/conversations.py`, `backend/app/infrastructure/repositories.py` e `backend/app/interfaces/api/routes.py`.
+- [ ] T049 [US4] Atualizar os testes E2E de fluxo de conversa para criar sessão autenticada sem alterar os critérios do chat em `backend/tests/e2e/test_chat_flow.py`.
+- [ ] T050 [US4] Documentar preflight de alvo, autorização explícita imediatamente antes da migration destrutiva, backup restrito, verificação de archive, restore em banco descartável e critérios pós-migration em `specs/003-authentication-authorization/quickstart.md`; não executar upgrade no banco da aplicação sem essa autorização.
+- [ ] T051 [US4] Após preflight do host/banco/usuário, validar backup e restauração descartável; executar a migration no banco da aplicação somente após autorização explícita para esse alvo exato e conferir schema, remoção demo, ownership, `turn_lock_key` e saúde da API em `specs/003-authentication-authorization/quickstart.md`.
+- [ ] T052 [US4] Executar smoke real autenticado de Ollama com modelo disponível; verificar resposta, persistência, histórico, isolamento e logs redigidos, registrando só evidência observada ou pendência em `specs/003-authentication-authorization/quickstart.md`.
+- [ ] T053 [US4] Executar smoke real autenticado de OpenRouter somente após autorização explícita para a chamada potencialmente cobrada; verificar resposta, persistência, histórico, isolamento e ausência de credenciais em UI/respostas/logs, registrando só evidência observada ou pendência em `specs/003-authentication-authorization/quickstart.md`.
 
 **Checkpoint**: Migration validada exclusivamente em banco de teste; histórico e garantias de providers/turnos continuam aprovados por regressão. A migration real depende de backup, validação de restauração e autorização para o alvo exato.
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
 **Purpose**: Validar segurança, usabilidade, documentação e regressão completa sem inventar resultados.
-- [ ] T051 [P] Implementar eventos categorizados de autenticação e correlação aleatória sem e-mail, IP, identificadores, senhas, tokens, credenciais ou conteúdo em `backend/app/application/authentication.py`, `backend/app/interfaces/api/auth_routes.py`, `backend/app/infrastructure/llm/fake.py`, `backend/app/infrastructure/llm/ollama.py` e `backend/app/infrastructure/llm/openrouter.py`.
-- [ ] T052 [P] Validar labels, teclado, foco, associação de erros e anúncios de status em `backend/tests/e2e/test_auth_accessibility.py`.
-- [ ] T053 Executar avaliação guiada de cadastro (inclui confirmação fake e definição de senha), login e logout; registrar tempos, assistência, conclusão e resultado observado por sessão sem extrapolar a população em `specs/003-authentication-authorization/quickstart.md`.
-- [ ] T054 Executar os comandos determinísticos do quickstart exclusivamente contra `TEST_DATABASE_URL` com nome `*_test`; registrar comandos, códigos de saída, contagens e evidências reais sem credenciais em `specs/003-authentication-authorization/quickstart.md`.
-- [ ] T055 Conferir correspondência de respostas, schemas, cookie, CSRF, Origin e códigos 401/403/422/429 entre a implementação e `specs/003-authentication-authorization/contracts/authentication-openapi.yaml` em `backend/tests/api/test_auth_api.py`.
+- [ ] T054 [P] Implementar eventos categorizados de autenticação e correlação aleatória sem e-mail, IP, identificadores, senhas, tokens, credenciais ou conteúdo em `backend/app/application/authentication.py`, `backend/app/interfaces/api/auth_routes.py`, `backend/app/infrastructure/llm/fake.py`, `backend/app/infrastructure/llm/ollama.py` e `backend/app/infrastructure/llm/openrouter.py`.
+- [ ] T055 [P] Validar labels, teclado, foco, associação de erros e anúncios de status em `backend/tests/e2e/test_auth_accessibility.py`.
+- [ ] T056 Verificar manualmente com leitor de tela os formulários de cadastro/login, mensagens de erro, link inválido, reenvio e sessão expirada; registrar leitor, navegador e resultados observados em `specs/003-authentication-authorization/quickstart.md`.
+- [ ] T057 Executar avaliação guiada de cadastro (inclui confirmação fake e definição de senha), login e logout; registrar tempos, assistência, conclusão e resultado observado por sessão sem extrapolar a população em `specs/003-authentication-authorization/quickstart.md`.
+- [ ] T058 Executar os comandos determinísticos do quickstart exclusivamente contra `TEST_DATABASE_URL` com nome `*_test`; registrar comandos, códigos de saída, contagens e evidências reais sem credenciais em `specs/003-authentication-authorization/quickstart.md`.
+- [ ] T059 Conferir correspondência de respostas, schemas, cookie, CSRF, Origin e códigos 401/403/422/429 entre a implementação e `specs/003-authentication-authorization/contracts/authentication-openapi.yaml` em `backend/tests/api/test_auth_api.py`.
 
 
 ## Dependencies & Execution Order
@@ -150,7 +154,7 @@
 
 - **Setup (Phase 1)**: T001–T004; não depende de histórias. T004 deve estar concluída antes de qualquer teste de banco ou migration.
 - **Foundational (Phase 2)**: T005–T010 dependem do setup; bloqueiam todas as histórias.
-- **User Stories**: as quatro têm prioridade P1. US1 é o primeiro incremento implementável; US2 e US3 precisam dos contratos/contas/sessão estabelecidos em US1. US4 precisa do modelo de conta de US1 e da sessão para regressões. Executar na ordem US1 → US2/US3 → US4, mesmo que tarefas de teste em arquivos distintos possam ser preparadas em paralelo. T048 só pode alcançar o banco da aplicação após backup validado, restore descartável e autorização explícita para o alvo exato; T050 requer autorização de custo própria.
+- **User Stories**: as quatro têm prioridade P1. US1 é o primeiro incremento implementável; US2 e US3 precisam dos contratos/contas/sessão estabelecidos em US1. US4 precisa do modelo de conta de US1 e da sessão para regressões. Executar na ordem US1 → US2/US3 → US4, mesmo que tarefas de teste em arquivos distintos possam ser preparadas em paralelo. T051 só pode alcançar o banco da aplicação após backup validado, restore descartável e autorização explícita para o alvo exato; T053 requer autorização de custo própria.
 - **Polish**: depende de todas as quatro histórias; avaliações guiadas e resultados de execução só podem ser registrados após observação real.
 
 ### User Story Dependencies
@@ -167,8 +171,8 @@
 - US1: T011–T014 são testes em arquivos separados; T016 e T017 são adaptadores separados após as portas/modelos. T023 é smoke manual SMTP, sem dependência da suite determinística.
 - US2: T024–T026 são testes separados; T027/T028 exigem coordenação porque compartilham o fluxo de conversa/repositório.
 - US3: T032–T034 são testes separados; implementação de cookie/sessão e interface pode avançar após os contratos e testes.
-- US4: T039–T042 são suítes em arquivos separados; alteração da mesma migration/repositório deve ser serializada. T048 é operação destrutiva com gate; T049/T050 são smokes reais separados.
-- Polish: T051 e T052 têm arquivos parcialmente distintos, mas o teste só pode aprovar após as histórias correspondentes.
+- US4: T039–T042 são suítes em arquivos separados. T043–T045 são cenários independentes no mesmo E2E e compartilham o fake provider; alteração da mesma migration/repositório deve ser serializada. T051 é operação destrutiva com gate; T052/T053 são smokes reais separados.
+- Polish: T054/T055 validam eventos e acessibilidade automatizada; T056 é inspeção manual com leitor de tela.
 
 ## Parallel Example: User Story 1
 
@@ -193,13 +197,13 @@ T014 browser E2E: captured email link, post-proof password and login
 2. US2 protege operações atuais do chat e remove identidade demonstrativa da interface/API.
 3. US3 completa revogação, expiração, CSRF e comportamento de logout/401.
 4. US4 valida migration exclusivamente no banco isolado de testes e regressões determinísticas.
-5. T048 executa o reset no banco da aplicação somente após backup validado, restore em alvo descartável e autorização explícita para o alvo exato; os smokes de Ollama/OpenRouter ficam separados.
+5. T051 executa o reset no banco da aplicação somente após backup validado, restore em alvo descartável e autorização explícita para o alvo exato; os smokes T052/T053 ficam separados.
 
 ### Implementation Notes
 
-- Cada campo persistido deve seguir `data-model.md`; T006/T015/T019/T027/T035/T043 citam explicitamente os campos canônicos pertinentes.
+- Cada campo persistido deve seguir `data-model.md`; T006/T015/T019/T027/T035/T046 citam explicitamente os campos canônicos pertinentes.
 - Reutilizar os provedores e o serviço de conversação existentes; não mover autenticação para domínio de LLM.
 - A suíte determinística não depende de SMTP real, credenciais de provider, internet, Ollama ou OpenRouter.
-- T023, T048, T049 e T050 são validações operacionais separadas; OpenRouter exige autorização antes de chamada com possível custo, e T048 exige autorização destrutiva do banco-alvo.
+- T023, T051, T052 e T053 são validações operacionais separadas; OpenRouter exige autorização antes de chamada com possível custo, e T051 exige autorização destrutiva do banco-alvo.
 - Não registrar resultados de testes, migration, restauração ou avaliação guiada antes de executá-los.
 - Não executar migration destrutiva no banco da aplicação sem confirmação específica e atual do alvo.
