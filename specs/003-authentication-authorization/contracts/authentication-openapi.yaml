@@ -3,8 +3,12 @@ info:
   title: WhatsApp AI Platform Authentication API
   version: 1.0.0
   description: >-
-    Authenticates browser users and protects the chat API. The opaque session value
-    is sent only in a protected Set-Cookie header, never in JSON response bodies.
+    Authenticates browser users and protects the existing chat API. The opaque
+    session value is sent only in a protected Set-Cookie header, never in JSON
+    response bodies. The demonstration identity endpoint GET /api/demo-users and
+    X-Demo-User-Id mechanism are removed. Chat operations remain limited to listing
+    and creating conversations, reading history, and sending messages; no update or
+    delete operations are introduced.
 servers:
   - url: /
 paths:

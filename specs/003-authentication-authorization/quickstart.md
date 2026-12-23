@@ -48,6 +48,20 @@ Expected coverage includes unit password/session rules, PostgreSQL migration and
 6. Use controlled test time to validate idle expiry after 30 minutes and absolute expiry after 12 hours even with activity.
 7. Send mutations without a valid CSRF token and confirm they are rejected without changing data.
 
+## Guided usability evaluation
+
+Run this evaluation with `LLM_PROVIDER=fake` in a clean browser profile, without an authenticated session. The evaluator reads one task prompt at a time and does not demonstrate the UI or give additional instructions. Any help beyond the prompt counts as assistance.
+
+1. **Register** with a new test email and valid password. Stop the timer when the UI confirms the account and shows the authenticated state.
+2. **Login** after signing out, using the account just created. Stop the timer when the private chat is visible.
+3. **Logout** using the visible action. Stop the timer when the UI returns to login and a subsequent private chat navigation is refused.
+
+Start each timer after reading its prompt. Record each duration and whether assistance occurred. A session passes only when all three flows complete without assistance and each takes no more than 2 minutes. Report only sessions actually conducted; do not infer a population percentage or fill in results before evaluation.
+
+| Anonymous session ID | Register (time / assisted) | Login (time / assisted) | Logout (time / assisted) | Session result |
+|---|---|---|---|---|
+| *(fill after a real session)* |  |  |  |  |
+
 ## Expected security evidence
 
 - Login failure is generic for both unknown email and wrong password.
